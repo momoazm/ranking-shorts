@@ -8352,6 +8352,74 @@
         "caption_words": 150,
         "part": "9/13"
       }
+    },
+    {
+      "post_id": "6b0b1e9231655acf69f0b306",
+      "posted_at": "2026-11-28T18:34:54.671186+00:00",
+      "style": "sharktank-part10",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 57.123,
+        "style": "kinetic",
+        "caption_words": 153,
+        "part": "10/13"
+      }
+    },
+    {
+      "post_id": "6b0b1f8c31655acf69f0b446",
+      "posted_at": "2026-11-28T18:40:24.708020+00:00",
+      "style": "sharktank-part11",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 57.123,
+        "style": "kinetic",
+        "caption_words": 138,
+        "part": "11/13"
+      }
+    },
+    {
+      "post_id": "6b0b20c546f9561520e7c61a",
+      "posted_at": "2026-11-28T18:44:33.045329+00:00",
+      "style": "sharktank-part12",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 57.123,
+        "style": "kinetic",
+        "caption_words": 170,
+        "part": "12/13"
+      }
+    },
+    {
+      "post_id": "6b0b21b0b4b806da3103c230",
+      "posted_at": "2026-11-28T18:48:27.570486+00:00",
+      "style": "sharktank-part13",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 56.401,
+        "style": "kinetic",
+        "caption_words": 133,
+        "part": "13/13"
+      }
     }
   ]
 }
