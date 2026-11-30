@@ -8692,6 +8692,74 @@
         "caption_words": 139,
         "part": "6/12"
       }
+    },
+    {
+      "post_id": "6b0d5f027151732be9ea72a1",
+      "posted_at": "2026-11-30T11:34:29.166851+00:00",
+      "style": "sharktank-part7",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 58.212,
+        "style": "kinetic",
+        "caption_words": 137,
+        "part": "7/12"
+      }
+    },
+    {
+      "post_id": "6b0d600775f88fe61fb6d35e",
+      "posted_at": "2026-11-30T11:38:48.747763+00:00",
+      "style": "sharktank-part8",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 58.19,
+        "style": "kinetic",
+        "caption_words": 153,
+        "part": "8/12"
+      }
+    },
+    {
+      "post_id": "6b0d60e4b88cc4c5faf792b3",
+      "posted_at": "2026-11-30T11:43:18.974214+00:00",
+      "style": "sharktank-part9",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 58.223,
+        "style": "kinetic",
+        "caption_words": 142,
+        "part": "9/12"
+      }
+    },
+    {
+      "post_id": "6b0d6234fc879133be824f2c",
+      "posted_at": "2026-11-30T11:48:06.125732+00:00",
+      "style": "sharktank-part10",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 58.223,
+        "style": "kinetic",
+        "caption_words": 164,
+        "part": "10/12"
+      }
     }
   ]
 }
