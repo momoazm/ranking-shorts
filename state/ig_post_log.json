@@ -8828,6 +8828,74 @@
         "caption_words": 168,
         "part": "2/14"
       }
+    },
+    {
+      "post_id": "6b0f0dc0466f9ed375595afc",
+      "posted_at": "2026-12-01T18:12:08.624138+00:00",
+      "style": "sharktank-part3",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 57.69,
+        "style": "kinetic",
+        "caption_words": 149,
+        "part": "3/14"
+      }
+    },
+    {
+      "post_id": "6b0f0ea1eb49f09d601c83a5",
+      "posted_at": "2026-12-01T18:16:35.754257+00:00",
+      "style": "sharktank-part4",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 57.69,
+        "style": "kinetic",
+        "caption_words": 129,
+        "part": "4/14"
+      }
+    },
+    {
+      "post_id": "6b0f0fb05fa00147433f854b",
+      "posted_at": "2026-12-01T18:20:40.882227+00:00",
+      "style": "sharktank-part5",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 57.69,
+        "style": "kinetic",
+        "caption_words": 178,
+        "part": "5/14"
+      }
+    },
+    {
+      "post_id": "6b0f10961c57f828a457935c",
+      "posted_at": "2026-12-01T18:24:19.402067+00:00",
+      "style": "sharktank-part6",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 57.69,
+        "style": "kinetic",
+        "caption_words": 175,
+        "part": "6/14"
+      }
     }
   ]
 }
