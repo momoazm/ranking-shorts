@@ -6,12 +6,6 @@
       "index": 178,
       "requested": "standalone",
       "selected": "standalone",
-      "status": "delivery_failed"
-    },
-    {
-      "index": 178,
-      "requested": "standalone",
-      "selected": "standalone",
       "status": "uploaded",
       "counted": true
     },
@@ -266,6 +260,12 @@
       "selected": "standalone",
       "status": "uploaded",
       "counted": true
+    },
+    {
+      "index": 209,
+      "requested": "standalone",
+      "selected": "standalone",
+      "status": "delivery_failed"
     },
     {
       "index": 209,
