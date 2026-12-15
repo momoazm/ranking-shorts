@@ -270,5 +270,16 @@
       "status": "delivery_failed"
     }
   ],
-  "pending_format": "standalone"
+  "pending_format": "standalone",
+  "last_comparison": {
+    "at": "2026-12-15T06:33:39.740474+00:00",
+    "samples": {
+      "standalone": 471,
+      "ranking": 20
+    },
+    "winner": null,
+    "reason": "no clear winner: standalone views -2%, engagement -25%, watch completion -10%",
+    "pending": 0,
+    "errors": 0
+  }
 }
