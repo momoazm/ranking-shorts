@@ -2,7 +2,7 @@
 
 The platform account IDs live in GitHub secrets, so a workflow can otherwise publish to a
 different connected account without the repository making that visible. This check resolves
-the configured Zernio IDs and the TikTok creator identity before any media upload begins.
+the configured Meta Instagram account and the TikTok creator identity before any media upload begins.
 It prints usernames only; credentials and opaque account IDs are never logged.
 """
 import argparse
@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 
 
-ZERNIO_ACCOUNTS = "https://zernio.com/api/v1/accounts"
+GRAPH = "https://graph.facebook.com"
 TIKTOK_TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
 TIKTOK_CREATOR = "https://open.tiktokapis.com/v2/post/publish/creator_info/query/"
 
@@ -35,85 +35,37 @@ class AdvisoryFailure(Exception):
     """
 
 
-def account_id(account):
-    for key in ("_id", "id", "accountId"):
-        if account.get(key):
-            return str(account[key])
-    return ""
-
-
-def account_name(account):
-    return normalize(account.get("username") or account.get("handle") or account.get("displayName"))
-
-
-def account_readiness(account):
-    """Return an explicit provider readiness signal without guessing missing fields."""
-    bad = {"disconnected", "disconnect", "inactive", "disabled", "expired", "error", "failed", "revoked"}
-    good = {"connected", "active", "ready", "ok"}
-    for key in ("status", "connectionStatus", "connection_state", "state"):
-        value = normalize(account.get(key))
-        if value in bad:
-            return "not_ready", f"{key}={value}"
-        if value in good:
-            return "ready", f"{key}={value}"
-    for key in ("connected", "isConnected", "active", "enabled"):
-        if key in account and account.get(key) is False:
-            return "not_ready", f"{key}=false"
-        if key in account and account.get(key) is True:
-            return "ready", f"{key}=true"
-    return "unknown", "provider did not expose a readiness field"
-
-
-def zernio_accounts():
+def verify_instagram(expected, require_ready=False):
+    """Direct Meta Graph check (Facebook Login route): the Page token in
+    IG_ACCESS_TOKEN must resolve IG_USER_ID to the expected professional account.
+    Fail-closed: a wrong/missing/expired token stops the run before any upload."""
     import httpx
-
-    api_key = (os.environ.get("ZERNIO_API_KEY") or os.environ.get("ZERNIO_API") or "").strip()
-    if not api_key:
-        stop("Zernio account check: no ZERNIO_API_KEY/ZERNIO_API configured")
+    token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
+    ig_user_id = os.environ.get("IG_USER_ID", "").strip()
+    if not token or not ig_user_id:
+        stop("Instagram account check: IG_ACCESS_TOKEN/IG_USER_ID not configured "
+             "(Meta Business Page token + Instagram professional account id)")
+    version = (os.environ.get("IG_GRAPH_VERSION") or "v25.0").strip().strip("/")
     try:
-        response = httpx.get(ZERNIO_ACCOUNTS,
-                             headers={"Authorization": f"Bearer {api_key}"}, timeout=30)
-        response.raise_for_status()
-        body = response.json()
+        response = httpx.get(f"{GRAPH}/{version}/{ig_user_id}",
+                             params={"fields": "id,username"},
+                             headers={"Authorization": f"Bearer {token}"}, timeout=30)
+        body = response.json() if response.headers.get(
+            "content-type", "").startswith("application/json") else {}
     except Exception as exc:
-        stop(f"Zernio account check failed: {type(exc).__name__}")
-    accounts = body.get("accounts", []) if isinstance(body, dict) else []
-    if isinstance(accounts, dict):
-        accounts = accounts.get("items") or accounts.get("data") or []
-    if not isinstance(accounts, list):
-        stop("Zernio account check returned an unexpected account list")
-    return accounts
-
-
-def verify_zernio(accounts, platform, expected, env_key, require_ready=False, advisory=False):
-    def fail(message):
-        # Advisory mode = the platform is checked for visibility only. Report and continue
-        # instead of aborting the run; stop() raises, so flow past any fail() call is
-        # unreachable in fail-closed mode and the existing behaviour is unchanged.
-        if advisory:
-            print(f"::warning::{message}", file=sys.stderr)
-            raise AdvisoryFailure(message)
-        stop(message)
-
-    configured = os.environ.get(env_key, "").strip()
-    if not configured:
-        fail(f"Zernio account check: {env_key} is empty")
-    match = next((a for a in accounts
-                  if isinstance(a, dict) and account_id(a) == configured), None)
-    if not match:
-        fail(f"Zernio account check: {env_key} is not among the connected accounts")
-    actual_platform = normalize(match.get("platform"))
-    actual_name = account_name(match)
-    if actual_platform != platform:
-        fail(f"Zernio account check: {env_key} is connected as {actual_platform or 'unknown'}, "
-             f"not {platform}")
-    if expected and actual_name != normalize(expected):
-        fail(f"Zernio account check: {platform} is @{actual_name or 'unknown'}, "
-              f"expected @{normalize(expected)}")
-    readiness_state, readiness_detail = account_readiness(match)
-    if require_ready and readiness_state == "not_ready":
-        fail(f"Zernio account check: {platform} @{actual_name} is not ready ({readiness_detail})")
-    return actual_name, {"state": readiness_state, "detail": readiness_detail}
+        stop(f"Instagram account check failed: {type(exc).__name__}")
+    if response.status_code >= 400 or (isinstance(body, dict) and body.get("error")):
+        err = (body or {}).get("error") or {}
+        stop(f"Instagram account check failed: Meta Graph HTTP {response.status_code} "
+             f"code={err.get('code')} subcode={err.get('error_subcode')}: "
+             f"{err.get('message') or 'request rejected'}")
+    actual = normalize(body.get("username"))
+    if not actual:
+        stop("Instagram account check: Meta returned no username for IG_USER_ID")
+    if expected and actual != normalize(expected):
+        stop(f"Instagram account check: IG_USER_ID is @{actual}, "
+             f"expected @{normalize(expected)}")
+    return actual, {"state": "ready", "detail": "meta_graph token resolves expected account"}
 
 
 def persist_tiktok_tokens(token, refresh=None):
@@ -234,7 +186,7 @@ def main():
     parser.add_argument("--tiktok", default=os.environ.get("TIKTOK_EXPECTED_USERNAME"),
                         help="Expected TikTok username")
     parser.add_argument("--require-ready", action="store_true",
-                        help="Fail when Zernio explicitly reports a disconnected account")
+                        help="Fail closed when the Instagram token/account check fails")
     parser.add_argument("--advisory-youtube", action="store_true",
                         help="Warn instead of failing on the YouTube account check. Use when "
                              "YouTube is deferred from publishing (Instagram-first) so a dead "
@@ -247,26 +199,17 @@ def main():
     except Exception:
         pass
 
-    accounts = zernio_accounts()
     verified = {}
     readiness = {}
     if args.instagram:
-        actual, info = verify_zernio(accounts, "instagram", args.instagram,
-                                     "ZERNIO_INSTAGRAM_ID", args.require_ready)
+        actual, info = verify_instagram(args.instagram, args.require_ready)
         verified["instagram"] = "@" + actual
         readiness["instagram"] = info
     if args.youtube:
-        try:
-            actual, info = verify_zernio(accounts, "youtube", args.youtube,
-                                         "ZERNIO_YOUTUBE_ID", args.require_ready,
-                                         advisory=args.advisory_youtube)
-            verified["youtube"] = "@" + actual
-            readiness["youtube"] = info
-        except AdvisoryFailure as exc:
-            # YouTube is DEFERRED from publishing (Instagram-first), so its check is advisory:
-            # the failure is reported in the JSON output but never blocks the Instagram publish.
-            verified["youtube"] = "skipped: advisory check failed"
-            readiness["youtube"] = {"state": "advisory_failed", "detail": str(exc)}
+        # YouTube is DEFERRED from publishing and no longer checked via Zernio.
+        verified["youtube"] = "skipped: deferred (no Zernio check)"
+        readiness["youtube"] = {"state": "advisory",
+                                "detail": "youtube deferred; instagram-first"}
     if args.tiktok:
         actual = verify_tiktok(args.tiktok)
         verified["tiktok"] = ("@" + actual) if actual else "skipped: credentials not configured"

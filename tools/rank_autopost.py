@@ -725,6 +725,16 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
             "required_delivery_failures": failures}
 
 
+def _is_account_level_failure(detail):
+    """True when Meta will reject every remaining part identically (token,
+    permission, or publishing-quota failure) -- stop instead of striking parts."""
+    low = str(detail or "").lower()
+    return any(marker in low for marker in (
+        "ig_access_token/ig_user_id not configured", "access token",
+        "session has expired", "does not have permission", "publishing quota",
+        "publishing limit", "code=190", "code=10", "code=200", "subcode=2207042"))
+
+
 def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
     """Post a batch of the remaining parts (one source download, then part after part).
 
@@ -826,8 +836,23 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 {"part": record.get("part_index"),
                  "media_id": ((record.get("delivery") or {}).get("instagram") or {}).get("media_id")})
         else:
+            # Delivery failures carry their detail in required_delivery_failures;
+            # record["error"] alone left the ledger saying only "delivery_failed"
+            # while Meta's real error died with the run artifact.
+            detail = "; ".join(
+                f"{f.get('platform')}: {f.get('detail')}"
+                for f in (record.get("required_delivery_failures") or [])
+                if isinstance(f, dict))
+            ig_diag = (((record.get("delivery") or {}).get("instagram") or {})
+                       .get("diagnostics") or {})
+            if ig_diag.get("account_level") or _is_account_level_failure(detail):
+                # Token/permission/quota failure: every remaining part fails the
+                # same way. Stop the batch; do not strike this part for it.
+                batch["stopped_reason"] = (detail or record.get("status") or "")[:300]
+                break
             record_part_attempt(part_id, ok=False,
-                                reason=record.get("error") or record.get("status"))
+                                reason=record.get("error") or detail
+                                or record.get("status"))
 
     failures = [r for r in batch["results"]
                 if r.get("status") in {"build_failed", "media_invalid", "delivery_failed",
@@ -1076,7 +1101,7 @@ def main():
     required_platforms = {p.strip().lower() for p in args.required_platforms.split(",") if p.strip()}
     # Auto-enable Instagram when its credentials are configured. The cloud workflow's --platforms
     # line can't be edited without the 'workflow' OAuth scope, so instead of relying on it we detect
-    # Zernio creds (written to API.env from repo secrets) and add the platform here. Harmless when
+    # Meta Graph creds (written to API.env from repo secrets) and add the platform here. Harmless when
     # not publishing -- the instagram delivery branch below is gated on `publishing`.
     load_env()
     source = os.environ.get("RANKING_SOURCE", "").strip().lower()
@@ -1087,7 +1112,7 @@ def main():
     sharktank_run = source == "sharktank" or args.force_genre == "sharktank"
     format_request = "standalone" if sharktank_run else args.format
     selected_format, format_state = choose_format(format_request, no_upload=args.no_upload)
-    if "instagram" not in platforms and os.environ.get("ZERNIO_API_KEY") and os.environ.get("ZERNIO_INSTAGRAM_ID"):
+    if "instagram" not in platforms and os.environ.get("IG_ACCESS_TOKEN") and os.environ.get("IG_USER_ID"):
         platforms.append("instagram")
     t0 = time.time()
     publishing = not args.no_upload
