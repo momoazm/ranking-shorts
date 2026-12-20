@@ -193,7 +193,7 @@ jobs:
           ZERNIO_API_URL: ${{ secrets.ZERNIO_API_URL }}
           ZERNIO_API_KEY: ${{ secrets.ZERNIO_API }}
           ZERNIO_YOUTUBE_ID: ${{ secrets.ZERNIO_YOUTUBE_ID }}
-          ZERNIO_INSTAGRAM_ID: ${{ secrets.ZERNIO_INSTAGRAM_ID }}
+          
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
@@ -217,7 +217,7 @@ jobs:
                   "TIKTOK_EXPECTED_USERNAME",
                   "IG_USER_ID", "IG_ACCESS_TOKEN", "GMAIL_SENDER_EMAIL", "GMAIL_TO",
                   "CALLMEBOT_PHONE", "CALLMEBOT_APIKEY",
-                  "ZERNIO_API_URL", "ZERNIO_API_KEY", "ZERNIO_YOUTUBE_ID", "ZERNIO_INSTAGRAM_ID"]
+                  "ZERNIO_API_URL", "ZERNIO_API_KEY", "ZERNIO_YOUTUBE_ID"]
           lines = ["GMAIL_TOKEN_PATH=gmail_token.json"]
           lines += [f"{k}={os.environ[k]}" for k in keys if os.environ.get(k)]
           with open("API.env", "w", encoding="utf-8") as f:
@@ -240,7 +240,8 @@ jobs:
           ZERNIO_API_URL: ${{ secrets.ZERNIO_API_URL }}
           ZERNIO_API_KEY: ${{ secrets.ZERNIO_API }}
           ZERNIO_YOUTUBE_ID: ${{ secrets.ZERNIO_YOUTUBE_ID }}
-          ZERNIO_INSTAGRAM_ID: ${{ secrets.ZERNIO_INSTAGRAM_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
@@ -260,7 +261,8 @@ jobs:
           ZERNIO_API_URL: ${{ secrets.ZERNIO_API_URL }}
           ZERNIO_API_KEY: ${{ secrets.ZERNIO_API }}
           ZERNIO_YOUTUBE_ID: ${{ secrets.ZERNIO_YOUTUBE_ID }}
-          ZERNIO_INSTAGRAM_ID: ${{ secrets.ZERNIO_INSTAGRAM_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
           TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
           TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
           TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
