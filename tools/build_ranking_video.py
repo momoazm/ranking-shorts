@@ -188,7 +188,7 @@ def youtube_video_id(url):
     return m.group(1) if m else None
 
 
-def _stream_to(path, url, timeout, deadline=None):
+def _stream_to(path, url, timeout, deadline=None, expected_size=0, chunk_size=1024 * 1024):
     """Fetch a PO-token-signed media URL to disk. Returns bytes written.
 
     Uses explicit Range requests instead of one long-lived read. Measured 2026-10-15 on this
@@ -208,7 +208,7 @@ def _stream_to(path, url, timeout, deadline=None):
     def _budget_left():
         return deadline is None or time.monotonic() < deadline
 
-    total = 0
+    total = int(expected_size or 0)
     try:                                   # Content-Range on a 1-byte probe carries the size
         probe = urllib.request.Request(url, headers={**ua, "Range": "bytes=0-0"})
         with urllib.request.urlopen(probe, timeout=20) as resp:
@@ -218,58 +218,52 @@ def _stream_to(path, url, timeout, deadline=None):
             # the deadline (measured 16.6s of wall time against a 5.0s budget).
             resp.read(4096)
         if "/" in content_range:
-            total = int(content_range.rsplit("/", 1)[-1])
+            total = int(content_range.rsplit("/", 1)[-1]) or total
     except Exception:
-        total = 0
+        pass                               # keep expected_size; plain-read fallback is throttled
 
     written = 0
-    chunk_size = 4 * 1024 * 1024
+    # Direct googlevideo PO-token URLs intermittently 403 / drop ranges (proven
+    # 2026-12-24, GeyKfQCWeEc) and start refusing after a few MB; the Invidious
+    # companion proxy (local=true) serves the same ranges reliably. Per-request
+    # latency there is seconds, so chunks are fetched 4-way parallel (measured
+    # 0.72 MB/s parallel vs 0.07-0.28 MB/s sequential on 2026-12-24).
     if total > 0:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        ranges = [(st, min(st + chunk_size, total) - 1)
+                  for st in range(0, total, chunk_size)]
+        # Preallocate so workers can pwrite at their offsets.
         with open(path, "wb") as handle:
-            start = 0
-            while start < total:
+            handle.truncate(total)
+
+        def _fetch(rng):
+            st, en = rng
+            last = None
+            for attempt in range(5):
                 if not _budget_left():
-                    raise RuntimeError(f"download deadline reached at {written} bytes")
-                end = min(start + chunk_size, total) - 1
-                req = urllib.request.Request(url, headers={**ua, "Range": f"bytes={start}-{end}"})
-                last = None
-                for attempt in range(2):    # one stalled chunk must not abort the whole file
-                    try:
-                        # Socket timeout is SILENCE between receives, not a wall clock:
-                        # the long-source caller passes attempt_timeout=540, so one
-                        # trickling chunk could burn 540s x retries past every deadline
-                        # (proven 2026-12-24 runs #751-753: fetch_source killed at 900s).
-                        # Cap silence at 30s and read in slices, checking the deadline
-                        # and a minimum sustained rate as bytes arrive.
-                        with urllib.request.urlopen(req, timeout=min(timeout, 30)) as resp:
-                            parts, got, t0 = [], 0, time.monotonic()
-                            while True:
-                                piece = resp.read(262144)
-                                if not piece:
-                                    break
-                                parts.append(piece); got += len(piece)
-                                if not _budget_left():
-                                    raise RuntimeError(
-                                        f"download deadline reached at {written + got} bytes")
-                                el = time.monotonic() - t0
-                                if el > 25 and got / el < 0.20 * 1024 * 1024:
-                                    raise RuntimeError(
-                                        f"ranged read throttled to {got/1e6/el:.2f} MB/s; "
-                                        "aborting route rather than draining the budget")
-                            data = b"".join(parts)
-                        break
-                    except Exception as exc:
-                        last = exc
-                        data = b""
-                        if attempt == 1:
-                            raise RuntimeError(
-                                f"chunk {start}-{end} failed after 2 tries: {last}") from last
-                if len(data) != end - start + 1:
-                    raise RuntimeError(
-                        f"chunk {start}-{end} short read {len(data)} bytes")
-                handle.write(data)
-                written += len(data)
-                start = end + 1
+                    raise RuntimeError(f"download deadline reached at chunk {st}")
+                try:
+                    req = urllib.request.Request(
+                        url, headers={**ua, "Range": f"bytes={st}-{en}"})
+                    with urllib.request.urlopen(req, timeout=min(timeout, 60)) as resp:
+                        data = resp.read()
+                    if len(data) != en - st + 1:
+                        raise RuntimeError(f"short read {len(data)} of {en - st + 1}")
+                    with open(path, "r+b") as handle:
+                        handle.seek(st)
+                        handle.write(data)
+                    return len(data)
+                except Exception as exc:
+                    last = exc
+                    if "deadline reached" in str(exc):
+                        raise
+                    time.sleep(min(8.0, 1.5 * (attempt + 1)))
+            raise RuntimeError(f"chunk {st}-{en} failed after 5 tries: {last}")
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [pool.submit(_fetch, rng) for rng in ranges]
+            for fut in as_completed(futures):
+                written += fut.result()      # raises on first exhausted chunk
         return written
 
     # No usable size reported: fall back to a single plain read. This is the throttled path
@@ -328,12 +322,14 @@ def _pick_formats(entry, max_height):
             if max_height and height > max_height:
                 continue
             if video is None or height > video[0]:
-                video = (height, media_url)
+                video = (height, media_url, int(fmt.get("clen") or 0), fmt.get("itag"))
         elif mime.startswith("audio/"):
             score = 2 if "mp4a" in mime else 1     # m4a keeps the remux all-MP4
             if audio is None or score > audio[0]:
-                audio = (score, media_url)
-    return (video[1] if video else None, audio[1] if audio else None)
+                audio = (score, media_url, int(fmt.get("clen") or 0), fmt.get("itag"))
+    return (video[1] if video else None, audio[1] if audio else None,
+            video[2] if video else 0, audio[2] if audio else 0,
+            video[3] if video else None, audio[3] if audio else None)
 
 
 def _download_via_invidious(url, out_base, timeout, deadline=None):
@@ -342,6 +338,12 @@ def _download_via_invidious(url, out_base, timeout, deadline=None):
     Raises on any failure so download() can fall through to the yt-dlp chain. `deadline` is a
     time.monotonic() wall-clock budget shared with the rest of download(); it is checked between
     instances so one slow instance cannot consume the budget the yt-dlp chain still needs.
+
+    Every instance error is aggregated into the raised message (2026-12-24: raising only the
+    LAST instance's error -- dead iv.ggtyler.dev -- masked why the working instance failed).
+    The first instance is retried once with freshly resolved signed URLs at a lower height
+    cap: googlevideo intermittently 403s/drops ranges, and a fresh resolve mints new
+    sig/pot params.
     """
     import urllib.request
     vid = youtube_video_id(url)
@@ -349,45 +351,64 @@ def _download_via_invidious(url, out_base, timeout, deadline=None):
         raise RuntimeError("not a YouTube URL")
     max_height = (os.environ.get("YTDLP_MAX_HEIGHT") or "").strip()
     cap = int(max_height) if max_height.isdigit() else 0
-    last = None
+    errors = []
     instances = _invidious_instances()
+    # (instance, height_cap) attempts: first instance twice (full cap, then 480p fresh
+    # resolve), backups once each.
+    attempts = []
     for idx, instance in enumerate(instances):
-        # Fair slice per instance: first (known-good) instance gets the lion's share,
-        # backups get a short probe each -- a dead/slow backup must not eat the budget
-        # the yt-dlp chain still needs. Slice is a sub-deadline for streaming.
+        attempts.append((instance, cap))
+        if idx == 0 and (cap == 0 or cap > 480):
+            attempts.append((instance, 480))
+    for idx, (instance, height_cap) in enumerate(attempts):
         if deadline is not None:
             left = deadline - time.monotonic()
-            slice_sec = left * 0.7 if idx == 0 else min(60.0, left / max(1, len(instances) - idx))
+            if left <= 15:
+                errors.append(f"{instance}: no budget left ({left:.0f}s)")
+                break
+            slice_sec = left * 0.85 if idx == 0 else min(120.0, left / max(1, len(attempts) - idx))
             inst_deadline = time.monotonic() + max(20.0, slice_sec)
         else:
             inst_deadline = None
         t_inst = time.monotonic()
-        print(f"[download] invidious {instance} start", file=sys.stderr, flush=True)
-        if deadline is not None and time.monotonic() >= deadline:
-            raise RuntimeError(f"download deadline reached before {instance} (last: {last})")
+        print(f"[download] invidious {instance} start (cap {height_cap or 'max'})",
+              file=sys.stderr, flush=True)
         api = f"{instance}/api/v1/videos/{vid}"
         try:
             req = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=12) as response:
                 entry = json.loads(response.read().decode("utf-8", "replace"))
         except Exception as exc:
-            last = f"{instance}: {type(exc).__name__}"
+            err = f"{instance}: metadata {type(exc).__name__}: {str(exc)[:100]}"
+            errors.append(err)
+            print(f"[download] invidious {err}", file=sys.stderr, flush=True)
             continue
-        video_url, audio_url = _pick_formats(entry, cap)
+        video_url, audio_url, video_size, audio_size, video_itag, audio_itag = \
+            _pick_formats(entry, height_cap)
         if not video_url:
-            last = f"{instance}: no H.264 video format"
+            errors.append(f"{instance}: no H.264 video format (cap {height_cap})")
             continue
         if not audio_url:
             # Audio is the payoff for this product. Returning a video-only file here would let
             # the clip publish with substituted silence and no error recorded anywhere, so this
             # instance is skipped and the yt-dlp chain gets its turn instead.
-            last = f"{instance}: no audio format"
+            errors.append(f"{instance}: no audio format")
             continue
+        # Fetch through the instance's companion proxy (local=true) instead of the
+        # direct googlevideo URL: direct ranges 403/drop after a few MB from a
+        # foreign IP, while the companion served every range (2026-12-24 probe:
+        # full 67MB 720p + 18MB audio for GeyKfQCWeEc; 4-8MiB ranges ~1.5 MB/s).
+        if video_itag:
+            video_url = f"{instance}/latest_version?id={vid}&itag={video_itag}&local=true"
+        if audio_itag:
+            audio_url = f"{instance}/latest_version?id={vid}&itag={audio_itag}&local=true"
         video_tmp, audio_tmp = out_base + ".iv.video", out_base + ".iv.audio"
         try:
-            if _stream_to(video_tmp, video_url, timeout, inst_deadline) <= 0:
+            if _stream_to(video_tmp, video_url, timeout, inst_deadline, video_size,
+                          chunk_size=4 * 1024 * 1024) <= 0:
                 raise RuntimeError("empty video stream")
-            if _stream_to(audio_tmp, audio_url, timeout, inst_deadline) <= 0:
+            if _stream_to(audio_tmp, audio_url, timeout, inst_deadline, audio_size,
+                          chunk_size=4 * 1024 * 1024) <= 0:
                 raise RuntimeError("empty audio stream")
             out = out_base + ".mp4"
             subprocess.run([get_ffmpeg(), "-y", "-i", video_tmp, "-i", audio_tmp,
@@ -397,9 +418,10 @@ def _download_via_invidious(url, out_base, timeout, deadline=None):
                   f"{time.monotonic()-t_inst:.0f}s", file=sys.stderr, flush=True)
             return out
         except Exception as exc:
-            last = f"{instance}: {type(exc).__name__}: {str(exc)[:120]}"
-            print(f"[download] invidious {instance} failed in "
-                  f"{time.monotonic()-t_inst:.0f}s: {last}", file=sys.stderr, flush=True)
+            err = f"{instance} (cap {height_cap}): {type(exc).__name__}: {str(exc)[:160]}"
+            errors.append(err)
+            print(f"[download] invidious failed in "
+                  f"{time.monotonic()-t_inst:.0f}s: {err}", file=sys.stderr, flush=True)
             continue
         finally:
             for tmp in (video_tmp, audio_tmp):
@@ -407,7 +429,7 @@ def _download_via_invidious(url, out_base, timeout, deadline=None):
                     os.remove(tmp)
                 except OSError:
                     pass
-    raise RuntimeError(f"Invidious fallback failed: {last or 'no instances configured'}")
+    raise RuntimeError("Invidious fallback failed: " + " ; ".join(errors or ["no instances configured"]))
 
 
 def _invidious_enabled():

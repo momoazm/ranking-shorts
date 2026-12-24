@@ -104,6 +104,12 @@ def run_tool_safe(name, args, timeout=None):
         return None, f"{name} did not return JSON (exit {proc.returncode}). stderr:\n{(proc.stderr or '')[-500:]}"
     if proc.returncode != 0 or "error" in data:
         msg = data.get("error", out[-300:])
+        # Surface the tool's stderr tail: download route logs ([download] ...) live
+        # there and were previously discarded, leaving only a masked final error.
+        stderr_tail = (proc.stderr or "").strip()[-1500:]
+        if stderr_tail:
+            print(f"[{name} stderr]\n{stderr_tail}", file=sys.stderr, flush=True)
+            msg += " | stderr tail: " + stderr_tail[-600:]
         if data.get("reasons"):                       # surface per-item diagnostics (e.g. why clips failed)
             msg += " | reasons: " + "; ".join(str(r) for r in data["reasons"][:5])
         return data, f"{name} failed: {msg}"
@@ -803,7 +809,7 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
             src_path = ROOT / SHARKTANK_SCRATCH / f"source_{video_id}.mp4"
             data, err = run_tool_safe("fetch_source.py", [
                 "--url", part.get("url") or "", "--out", _rel(src_path),
-                "--max-height", "720", "--download-deadline", "420",
+                "--max-height", "720", "--download-deadline", "660",
                 "--download-attempt-timeout", "120"],
                 timeout=min(900, max(180, int(deadline - time.time()))))
             src = (data or {}).get("path") if not err else None
@@ -1445,7 +1451,7 @@ def main():
                               "--style", "kinetic", "--fit", "crop", "--captions", "words",
                               "--start", str(entry.get("start") or 0.0),
                               "--max-secs", str(min(float(entry.get("duration") or 58.0), 59.0)),
-                              "--download-deadline", "420",
+                              "--download-deadline", "660",
                               "--download-attempt-timeout", "120",
                               "--max-height", "720",
                               "--cta-text", "FOLLOW FOR MORE DEALS",
