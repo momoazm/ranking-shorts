@@ -233,19 +233,40 @@ def _stream_to(path, url, timeout, deadline=None):
                 end = min(start + chunk_size, total) - 1
                 req = urllib.request.Request(url, headers={**ua, "Range": f"bytes={start}-{end}"})
                 last = None
-                for attempt in range(3):    # one stalled chunk must not abort the whole file
+                for attempt in range(2):    # one stalled chunk must not abort the whole file
                     try:
-                        with urllib.request.urlopen(req, timeout=timeout) as resp:
-                            data = resp.read()
+                        # Socket timeout is SILENCE between receives, not a wall clock:
+                        # the long-source caller passes attempt_timeout=540, so one
+                        # trickling chunk could burn 540s x retries past every deadline
+                        # (proven 2026-12-24 runs #751-753: fetch_source killed at 900s).
+                        # Cap silence at 30s and read in slices, checking the deadline
+                        # and a minimum sustained rate as bytes arrive.
+                        with urllib.request.urlopen(req, timeout=min(timeout, 30)) as resp:
+                            parts, got, t0 = [], 0, time.monotonic()
+                            while True:
+                                piece = resp.read(262144)
+                                if not piece:
+                                    break
+                                parts.append(piece); got += len(piece)
+                                if not _budget_left():
+                                    raise RuntimeError(
+                                        f"download deadline reached at {written + got} bytes")
+                                el = time.monotonic() - t0
+                                if el > 25 and got / el < 0.20 * 1024 * 1024:
+                                    raise RuntimeError(
+                                        f"ranged read throttled to {got/1e6/el:.2f} MB/s; "
+                                        "aborting route rather than draining the budget")
+                            data = b"".join(parts)
                         break
                     except Exception as exc:
                         last = exc
                         data = b""
-                        if attempt == 2:
+                        if attempt == 1:
                             raise RuntimeError(
-                                f"chunk {start}-{end} failed after 3 tries: {last}") from last
-                if not data:
-                    raise RuntimeError(f"chunk {start}-{end} returned no data")
+                                f"chunk {start}-{end} failed after 2 tries: {last}") from last
+                if len(data) != end - start + 1:
+                    raise RuntimeError(
+                        f"chunk {start}-{end} short read {len(data)} bytes")
                 handle.write(data)
                 written += len(data)
                 start = end + 1
@@ -257,7 +278,7 @@ def _stream_to(path, url, timeout, deadline=None):
     # while the job's budget drains and the yt-dlp chain never gets its turn.
     req = urllib.request.Request(url, headers=ua)
     started = time.monotonic()
-    with urllib.request.urlopen(req, timeout=timeout) as resp, open(path, "wb") as handle:
+    with urllib.request.urlopen(req, timeout=min(timeout, 30)) as resp, open(path, "wb") as handle:
         while True:
             if not _budget_left():
                 raise RuntimeError(f"download deadline reached at {written} bytes (plain read)")
@@ -329,13 +350,25 @@ def _download_via_invidious(url, out_base, timeout, deadline=None):
     max_height = (os.environ.get("YTDLP_MAX_HEIGHT") or "").strip()
     cap = int(max_height) if max_height.isdigit() else 0
     last = None
-    for instance in _invidious_instances():
+    instances = _invidious_instances()
+    for idx, instance in enumerate(instances):
+        # Fair slice per instance: first (known-good) instance gets the lion's share,
+        # backups get a short probe each -- a dead/slow backup must not eat the budget
+        # the yt-dlp chain still needs. Slice is a sub-deadline for streaming.
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            slice_sec = left * 0.7 if idx == 0 else min(60.0, left / max(1, len(instances) - idx))
+            inst_deadline = time.monotonic() + max(20.0, slice_sec)
+        else:
+            inst_deadline = None
+        t_inst = time.monotonic()
+        print(f"[download] invidious {instance} start", file=sys.stderr, flush=True)
         if deadline is not None and time.monotonic() >= deadline:
             raise RuntimeError(f"download deadline reached before {instance} (last: {last})")
         api = f"{instance}/api/v1/videos/{vid}"
         try:
             req = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=20) as response:
+            with urllib.request.urlopen(req, timeout=12) as response:
                 entry = json.loads(response.read().decode("utf-8", "replace"))
         except Exception as exc:
             last = f"{instance}: {type(exc).__name__}"
@@ -352,17 +385,21 @@ def _download_via_invidious(url, out_base, timeout, deadline=None):
             continue
         video_tmp, audio_tmp = out_base + ".iv.video", out_base + ".iv.audio"
         try:
-            if _stream_to(video_tmp, video_url, timeout, deadline) <= 0:
+            if _stream_to(video_tmp, video_url, timeout, inst_deadline) <= 0:
                 raise RuntimeError("empty video stream")
-            if _stream_to(audio_tmp, audio_url, timeout, deadline) <= 0:
+            if _stream_to(audio_tmp, audio_url, timeout, inst_deadline) <= 0:
                 raise RuntimeError("empty audio stream")
             out = out_base + ".mp4"
             subprocess.run([get_ffmpeg(), "-y", "-i", video_tmp, "-i", audio_tmp,
                             "-c", "copy", "-movflags", "+faststart", out],
-                           check=True, capture_output=True, timeout=timeout)
+                           check=True, capture_output=True, timeout=min(timeout, 120))
+            print(f"[download] invidious {instance} OK in "
+                  f"{time.monotonic()-t_inst:.0f}s", file=sys.stderr, flush=True)
             return out
         except Exception as exc:
             last = f"{instance}: {type(exc).__name__}: {str(exc)[:120]}"
+            print(f"[download] invidious {instance} failed in "
+                  f"{time.monotonic()-t_inst:.0f}s: {last}", file=sys.stderr, flush=True)
             continue
         finally:
             for tmp in (video_tmp, audio_tmp):
@@ -378,7 +415,7 @@ def _invidious_enabled():
             not in ("1", "true", "yes"))
 
 
-def _download_attempt(url, out_base, player_client, fmt, use_proxy):
+def _download_attempt(url, out_base, player_client, fmt, use_proxy, remaining=None):
     """Run one yt-dlp attempt in a killable child process.
 
     The Python API can remain inside an extractor call after its socket timeout fires.  A child
@@ -406,7 +443,12 @@ def _download_attempt(url, out_base, player_client, fmt, use_proxy):
     if proxy and use_proxy:
         cmd += ["--proxy", proxy]
     cmd.append(url)
-    attempt_timeout = download_attempt_timeout_sec()
+    # Clamp to the WHOLE-download deadline: an attempt starting at t=590 of a 600s
+    # budget must not run its full 540s ceiling past the caller's 900s kill
+    # (2026-12-24 #751-753). 90s is ample for a bot-wall verdict or a Short.
+    attempt_timeout = min(download_attempt_timeout_sec(), 90.0)
+    if remaining is not None:
+        attempt_timeout = min(attempt_timeout, max(10.0, remaining))
     try:
         proc = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True,
                               encoding="utf-8", errors="replace",
@@ -464,24 +506,39 @@ def download(url, out_base):
                     return path
             except Exception as e:
                 route_errors.append(f"[invidious] {str(e).splitlines()[0][:180]}")
+    bot_walls = 0
     for player_client, fmt, use_proxy in _DL_ATTEMPTS:
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 10:
             break
+        route_name = "+".join(player_client) if player_client else "default"
+        route_name += " via proxy" if use_proxy and os.environ.get("YTDLP_PROXY") else " direct"
+        print(f"[download] yt-dlp {route_name} start ({remaining:.0f}s budget left)",
+              file=sys.stderr, flush=True)
+        t_route = time.monotonic()
         for f in glob.glob(out_base + ".*"):           # clear partials from a prior attempt
             try:
                 os.remove(f)
             except OSError:
                 pass
         try:
-            _download_attempt(url, out_base, player_client, fmt, use_proxy)
+            _download_attempt(url, out_base, player_client, fmt, use_proxy, remaining)
             path = _resolve(out_base)
             if path:
                 return path
         except Exception as e:
             last = e
-            route = "+".join(player_client) if player_client else "default"
-            route += " via proxy" if use_proxy and os.environ.get("YTDLP_PROXY") else " direct"
-            route_errors.append(f"[{route}] {str(e).splitlines()[0][:180]}")
+            route_errors.append(f"[{route_name}] {str(e).splitlines()[0][:180]}")
+            print(f"[download] yt-dlp {route_name} failed in "
+                  f"{time.monotonic()-t_route:.0f}s", file=sys.stderr, flush=True)
+            # Two bot-wall verdicts = egress is walled; remaining clients will say the
+            # same. Fail fast with the diagnosis instead of burning the job budget.
+            if "not a bot" in str(e) or "Sign in to confirm" in str(e):
+                bot_walls += 1
+                if bot_walls >= 3:
+                    print("[download] bot-walled twice; skipping remaining yt-dlp routes",
+                          file=sys.stderr, flush=True)
+                    break
             continue
     if route_errors:
         # A total wall with no authenticated session is almost always the missing-secret

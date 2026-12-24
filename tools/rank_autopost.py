@@ -803,8 +803,8 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
             src_path = ROOT / SHARKTANK_SCRATCH / f"source_{video_id}.mp4"
             data, err = run_tool_safe("fetch_source.py", [
                 "--url", part.get("url") or "", "--out", _rel(src_path),
-                "--max-height", "1080", "--download-deadline", "600",
-                "--download-attempt-timeout", "540"],
+                "--max-height", "720", "--download-deadline", "420",
+                "--download-attempt-timeout", "120"],
                 timeout=min(900, max(180, int(deadline - time.time()))))
             src = (data or {}).get("path") if not err else None
             if not src:
@@ -1445,9 +1445,9 @@ def main():
                               "--style", "kinetic", "--fit", "crop", "--captions", "words",
                               "--start", str(entry.get("start") or 0.0),
                               "--max-secs", str(min(float(entry.get("duration") or 58.0), 59.0)),
-                              "--download-deadline", "600",
-                              "--download-attempt-timeout", "540",
-                              "--max-height", "1080",
+                              "--download-deadline", "420",
+                              "--download-attempt-timeout", "120",
+                              "--max-height", "720",
                               "--cta-text", "FOLLOW FOR MORE DEALS",
                               "--out", FINAL]
             else:
