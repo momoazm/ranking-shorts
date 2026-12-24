@@ -104,11 +104,6 @@
       "count": 1,
       "last_at": 1796962612.5229933,
       "reason": "delivery_failed"
-    },
-    "3GEnTtH_OUU#1": {
-      "count": 1,
-      "last_at": 1798141593.4221373,
-      "reason": "instagram: host_public.py failed: All public file hosts failed: {'catbox': \"Client error '412 Precondition Failed' for url 'https://catbox.moe/user/api"
     }
   }
 }

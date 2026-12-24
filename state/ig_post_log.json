@@ -8896,6 +8896,23 @@
         "caption_words": 175,
         "part": "6/14"
       }
+    },
+    {
+      "post_id": "6b2d78cea2e9933895042462",
+      "posted_at": "2026-12-24T19:59:01.576490+00:00",
+      "style": "sharktank-part1",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 58.7,
+        "style": "kinetic",
+        "caption_words": 130,
+        "part": "1/9"
+      }
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "run_index": 209,
+  "run_index": 210,
   "winner": null,
   "runs": [
     {
@@ -259,8 +259,8 @@
       "index": 209,
       "requested": "standalone",
       "selected": "standalone",
-      "status": "delivery_failed"
+      "status": "uploaded",
+      "counted": true
     }
-  ],
-  "pending_format": "standalone"
+  ]
 }
