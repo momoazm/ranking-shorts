@@ -119,8 +119,8 @@ jobs:
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          IG_USER_ID: ${{ secrets.IG_USER_ID }}
-          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          BUFFER_CHANNEL_ID: ${{ secrets.BUFFER_CHANNEL_ID }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           GMAIL_TOKEN_JSON: ${{ secrets.GMAIL_TOKEN_JSON }}
           GMAIL_SENDER_EMAIL: ${{ secrets.GMAIL_SENDER_EMAIL }}
           GMAIL_TO: ${{ secrets.GMAIL_TO }}
@@ -144,7 +144,7 @@ jobs:
           if os.environ.get("GMAIL_TOKEN_JSON"):
               with open("gmail_token.json", "w", encoding="utf-8") as f:
                   f.write(os.environ["GMAIL_TOKEN_JSON"])
-          keys = ["GROQ_API_KEY", "GEMINI_API_KEY", "IG_USER_ID", "IG_ACCESS_TOKEN",
+          keys = ["GROQ_API_KEY", "GEMINI_API_KEY", "BUFFER_CHANNEL_ID", "BUFFER_API_KEY",
                   "GMAIL_SENDER_EMAIL", "GMAIL_TO", "ZERNIO_API_URL", "ZERNIO_API_KEY",
                   "ZERNIO_YOUTUBE_ID", "ZERNIO_INSTAGRAM_ID", "CALLMEBOT_PHONE", "CALLMEBOT_APIKEY",
                   "TIKTOK_ACCESS_TOKEN", "TIKTOK_REFRESH_TOKEN", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"]
