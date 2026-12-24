@@ -455,7 +455,9 @@ def deliver_media(video_path, meta, title, platforms, required_platforms, *,
     delivery = {}
     published = False
     host_url = host_provider = host_error = None
-    if set(platforms) & {"youtube", "instagram"}:
+    # Public hosting only for YouTube now: Instagram uploads local bytes
+    # directly to Buffer (host failures must not block IG delivery).
+    if "youtube" in platforms:
         host_url, host_provider, host_error = _host_video(video_path)
         if host_url:
             delivery["host"] = {"url": host_url, "provider": host_provider}
@@ -482,57 +484,50 @@ def deliver_media(video_path, meta, title, platforms, required_platforms, *,
 
     if "instagram" in platforms:
         ig = meta.get("instagram") or {}
-        if host_error:
-            delivery["instagram"] = {"skipped": host_error.splitlines()[0][:140]}
-        else:
-            url, provider = host_url, host_provider
-            attempts = []
-            for attempt in (1, 2):
-                ig_args = ["--video-url", url, "--caption", ig.get("caption", title), "--confirm"]
-                if ig_poll_timeout:
-                    ig_args += ["--poll-timeout", str(int(ig_poll_timeout))]
-                m, err = run_tool_safe("upload_instagram.py", ig_args)
-                ok = not err and (m or {}).get("status") in {"uploaded", "already_published"}
-                attempts.append({
-                    "attempt": attempt, "provider": provider, "ok": bool(ok),
-                    "error": (err or "").splitlines()[0][:180] if err else None,
-                    "post_id": (m or {}).get("post_id") or (m or {}).get("media_id"),
-                })
-                if ok:
-                    entry = {"media_id": (m or {}).get("post_id") or (m or {}).get("media_id"),
-                             "provider": provider}
-                    if len(attempts) > 1:
-                        entry["attempts"] = attempts
-                    delivery["instagram"] = entry
-                    published = True
-                    if log_style:
-                        post_id = entry["media_id"]
-                        if post_id:
-                            context = {"source": "rank_autopost"}
-                            context.update(log_context or {})
-                            log_ig_post(post_id, style=log_style, experiment=log_experiment,
-                                        context=context)
-                    break
-                if attempt == 2 or not _is_transcode_failure(err):
-                    entry = {"skipped": (err or "upload_instagram failed").splitlines()[0][:140],
-                             "provider": provider,
-                             "diagnostics": {k: m.get(k) for k in
-                                             ("post_id", "retry_attempted", "ambiguous", "platform_status", "poll_error")
-                                             if (m or {}).get(k) not in (None, "", {})}}
-                    if len(attempts) > 1:
-                        entry["attempts"] = attempts
-                    delivery["instagram"] = entry
-                    break
-                print(f"::warning::Instagram rejected host {provider} "
-                      f"({str(err).splitlines()[0][:120]}); re-hosting the same mp4 and "
-                      f"retrying once", file=sys.stderr)
-                url, new_provider, rehost_err = _host_video(video_path, exclude=provider)
-                if not url:
-                    delivery["instagram"] = {
-                        "skipped": f"re-host failed: {str(rehost_err)[:120]}",
-                        "provider": provider, "attempts": attempts}
-                    break
-                provider = new_provider
+        attempts = []
+        for attempt in (1, 2):
+            ig_args = ["--video-file", video_path,
+                       "--caption", ig.get("caption", title), "--confirm"]
+            if ig_poll_timeout:
+                ig_args += ["--poll-timeout", str(int(ig_poll_timeout))]
+            m, err = run_tool_safe("upload_instagram.py", ig_args)
+            ok = not err and (m or {}).get("status") in {"uploaded", "already_published"}
+            attempts.append({
+                "attempt": attempt, "provider": "buffer-direct", "ok": bool(ok),
+                "error": (err or "").splitlines()[0][:180] if err else None,
+                "post_id": (m or {}).get("post_id") or (m or {}).get("media_id"),
+            })
+            if ok:
+                entry = {"media_id": (m or {}).get("post_id") or (m or {}).get("media_id"),
+                         "provider": "buffer-direct"}
+                if len(attempts) > 1:
+                    entry["attempts"] = attempts
+                delivery["instagram"] = entry
+                published = True
+                if log_style:
+                    post_id = entry["media_id"]
+                    if post_id:
+                        context = {"source": "rank_autopost"}
+                        context.update(log_context or {})
+                        log_ig_post(post_id, style=log_style, experiment=log_experiment,
+                                    context=context)
+                break
+            # One retry with a fresh Buffer asset on transcode-type rejects;
+            # never retry ambiguous/account-level (duplicate/account risk).
+            if attempt == 2 or not _is_transcode_failure(err) or \
+                    (m or {}).get("ambiguous") or (m or {}).get("account_level"):
+                entry = {"skipped": (err or "upload_instagram failed").splitlines()[0][:140],
+                         "provider": "buffer-direct",
+                         "diagnostics": {k: m.get(k) for k in
+                                         ("post_id", "retry_attempted", "ambiguous", "platform_status", "poll_error")
+                                         if (m or {}).get(k) not in (None, "", {})}}
+                if len(attempts) > 1:
+                    entry["attempts"] = attempts
+                delivery["instagram"] = entry
+                break
+            print("::warning::Instagram/Buffer rejected direct upload "
+                  f"({str(err).splitlines()[0][:120]}); retrying once with fresh asset",
+                  file=sys.stderr)
 
     if "tiktok" in platforms:
         tt = meta.get("tiktok") or {}
