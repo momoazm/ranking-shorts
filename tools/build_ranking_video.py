@@ -135,8 +135,12 @@ def _resolve(out_base):
 # data is ever READ -- it never authenticates, posts, or mutates any account. Disable with
 # INVIDIOUS_DISABLED=1; point at specific instances with INVIDIOUS_INSTANCES (comma-separated).
 _INVIDIOUS_FALLBACKS = (
-    # Ordered by observed availability 2026-10-15: f5.si answered HTTP 200 while the others
-    # returned 401/403/502 or timed out. Kept as backups in case the first one goes down.
+    # Ordered by observed availability. 2026-12-24: f5.si/nadeko/yewtu.be returned 403 and
+    # ggtyler was unreachable, while yt.chocolatemoo53.com (the only api=true instance on
+    # api.invidious.io that day) answered 200 with fetchable media. Old hosts kept as
+    # backups; _invidious_instances() also discovers current api=true instances live so
+    # instance rot self-heals instead of silently killing every download.
+    "https://yt.chocolatemoo53.com",
     "https://invidious.f5.si",
     "https://inv.nadeko.net",
     "https://yewtu.be",
@@ -154,11 +158,28 @@ _ITAG_HEIGHT = {
 
 
 def _invidious_instances():
-    """Instance base URLs, honouring an INVIDIOUS_INSTANCES override."""
+    """Instance base URLs, honouring an INVIDIOUS_INSTANCES override.
+
+    Without an override: known fallbacks first, then any current api=true https
+    instances discovered from api.invidious.io (best-effort, short timeout; a
+    discovery failure never blocks the known list)."""
     override = (os.environ.get("INVIDIOUS_INSTANCES") or "").strip()
     if override:
         return [u.strip().rstrip("/") for u in override.split(",") if u.strip()]
-    return list(_INVIDIOUS_FALLBACKS)
+    instances = list(_INVIDIOUS_FALLBACKS)
+    try:
+        import urllib.request
+        req = urllib.request.Request("https://api.invidious.io/instances.json",
+                                     headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as response:
+            discovered = json.loads(response.read().decode("utf-8", "replace"))
+        for _name, info in discovered:
+            uri = str((info or {}).get("uri") or "").rstrip("/")
+            if (info or {}).get("api") and uri.startswith("https://") and uri not in instances:
+                instances.append(uri)
+    except Exception:
+        pass
+    return instances
 
 
 def youtube_video_id(url):
