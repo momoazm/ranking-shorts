@@ -9084,6 +9084,82 @@
         "caption_words": 134,
         "part": "1/13"
       }
+    },
+    {
+      "post_id": "6b2efe559150bd720a7276ff",
+      "posted_at": "2026-12-25T23:38:58.645542+00:00",
+      "style": "sharktank-part2",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 55.565,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 166,
+        "part": "2/13"
+      }
+    },
+    {
+      "post_id": "6b2eff412b0a871074053d72",
+      "posted_at": "2026-12-25T23:42:54.399762+00:00",
+      "style": "sharktank-part3",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 55.59,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 186,
+        "part": "3/13"
+      }
+    },
+    {
+      "post_id": "6b2f00301190b2fe84cae774",
+      "posted_at": "2026-12-25T23:46:54.108255+00:00",
+      "style": "sharktank-part4",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 55.565,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 179,
+        "part": "4/13"
+      }
+    },
+    {
+      "post_id": "6b2f010c9150bd720a736ef8",
+      "posted_at": "2026-12-25T23:50:33.473502+00:00",
+      "style": "sharktank-part5",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 55.565,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 172,
+        "part": "5/13"
+      }
     }
   ]
 }
