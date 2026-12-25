@@ -288,7 +288,7 @@ def _caption_events(words, total, colors, per_screen=3):
 
 
 def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
-                      cta_text="", theme=None):
+                      cta_text="", theme=None, layout="crop"):
     """Competitor-format overlay: persistent multi-color hook banner + burned word captions.
 
     Evidence (top Shark Tank / MrBeast clip Shorts): full-bleed crop, a 2-3 line ALL-CAPS
@@ -314,17 +314,18 @@ def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
         # Banner: top-centre, persistent. Thick black stroke instead of a panel so the
         # footage stays visible (the competitor look). The size shrinks for a long hook so
         # the sentence is never truncated with an ellipsis (_hook_layout).
+        # Bands layout: hook in top band (y~300-470), captions in lower band
+        # (y~1120-1240, margin_v 680), clear of video y500-1108 + UI safe zones.
         f"Style: HookBanner,{KINETIC_FONT},{hook_size},{colors['white']},{colors['gold']},"
-        f"&H00000000,&H50000000,0,0,0,0,100,100,0,0,1,9,3,8,80,80,150,1\n"
-        # Captions: centered lower third, 3 words, active word gold.
-        f"Style: WordCap,{KINETIC_FONT},92,{colors['white']},{colors['gold']},"
-        f"&H00000000,&H50000000,0,0,0,0,100,100,0,0,1,8,2,2,70,70,560,1\n"
+        f"&H00000000,&H50000000,0,0,0,0,100,100,0,0,1,9,3,8,80,80,{300 if layout == 'bands' else 150},1\n"
+        f"Style: WordCap,{KINETIC_FONT},{104 if layout == 'bands' else 92},{colors['white']},{colors['gold']},"
+        f"&H00000000,&H50000000,0,0,0,0,100,100,0,0,1,8,2,2,70,70,{680 if layout == 'bands' else 560},1\n"
         # Tiny handle, always on, clear of the captions and the phone UI.
         f"Style: Handle,{KINETIC_FONT},34,&H50FFFFFF,&H50FFFFFF,&H00000000,&H00000000,"
         f"0,0,0,0,100,100,0,0,1,2,0,2,40,40,110,1\n"
         # CTA: last ~2s, above the handle.
         f"Style: CTA,{KINETIC_FONT},58,{colors['gold']},{colors['gold']},&H00000000,"
-        f"&H50000000,0,0,0,0,100,100,0,0,1,9,3,2,60,60,250,1\n\n"
+        f"&H50000000,0,0,0,0,100,100,0,0,1,9,3,2,60,60,{430 if layout == 'bands' else 250},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -373,6 +374,41 @@ def normalize_crop(src, offset, dur, out):
                 "-c:a", "aac", "-b:a", "160k", out])
 
 
+# --- bands mode (hybrid layout, 2026-12-25, ported from clipping-auto) -------
+# Designed landscape bands for WIDE scenes only, where a center crop deletes
+# the payoff (whole pitch set, all sharks, reveals). Ranking has no speaker
+# tracker (center crop), so bands is also the whole-frame guarantee. Video
+# shifted UP into the safe zone: hook y~300-470, video y500-1108 (1080x608),
+# captions y~1120-1240. Solid brand bands + gold rules, not blurred fill.
+BANDS_BG = os.environ.get("CLIP_BANDS_BG", "0x0B1622")       # brand navy
+BANDS_ACCENT = os.environ.get("CLIP_BANDS_ACCENT", "0xD9A441")  # brand gold
+BANDS_VIDEO_Y = 500
+BANDS_VIDEO_H = 608
+
+
+def normalize_bands(src, offset, dur, out):
+    """Whole 16:9 frame in designed bands (see above); audio rules as crop."""
+    vf = (f"color=c={BANDS_BG}:s={OUT_W}x{OUT_H}:r={brv.FPS}[bg];"
+          f"[0:v]scale={OUT_W}:{BANDS_VIDEO_H}:force_original_aspect_ratio=decrease,"
+          f"pad={OUT_W}:{BANDS_VIDEO_H}:(ow-iw)/2:(oh-ih)/2:color={BANDS_BG}[fg];"
+          f"[bg][fg]overlay=0:{BANDS_VIDEO_Y},"
+          f"drawbox=x=0:y={BANDS_VIDEO_Y - 6}:w={OUT_W}:h=6:color={BANDS_ACCENT}:t=fill,"
+          f"drawbox=x=0:y={BANDS_VIDEO_Y + BANDS_VIDEO_H}:w={OUT_W}:h=6:color={BANDS_ACCENT}:t=fill,"
+          f"setsar=1,fps={brv.FPS},format=yuv420p[v]")
+    level = brv.mean_volume_db(src, offset, dur)
+    audible = level is not None and level > brv.SILENCE_DB
+    inputs = ["-ss", f"{offset:.2f}", "-i", src]
+    if audible:
+        audio = ["[0:a]aresample=44100,volume=1.0[a]"]
+    else:
+        inputs += ["-f", "lavfi", "-t", f"{dur:.2f}", "-i", "anullsrc=r=44100:cl=stereo"]
+        audio = ["[1:a]volume=1.0[a]"]
+    run_ffmpeg([*inputs, "-filter_complex", vf + ";" + ";".join(audio),
+                "-map", "[v]", "-map", "[a]", "-t", f"{dur:.2f}",
+                "-ar", "44100", "-ac", "2", "-c:v", "libx264", "-preset", "medium",
+                "-crf", "18", "-c:a", "aac", "-b:a", "160k", out])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", required=True, help="Source YouTube (or direct media) URL")
@@ -403,9 +439,11 @@ def main():
     ap.add_argument("--style", choices=["classic", "kinetic"], default="classic",
                     help="classic = title card + badge + handle; kinetic = competitor format "
                          "(persistent multi-color hook banner + burned word captions, no card).")
-    ap.add_argument("--fit", choices=["fit", "crop"], default="fit",
+    ap.add_argument("--fit", choices=["fit", "crop", "bands", "wide"], default="fit",
                     help="fit = whole frame over a blurred fill (landscape sources); "
-                         "crop = full-bleed 9:16 center crop (competitor format).")
+                         "crop = full-bleed 9:16 center crop (competitor format); "
+                         "bands/wide = whole frame in designed bands, text above/below "
+                         "(wide scenes only, hybrid layout).")
     ap.add_argument("--captions", choices=["off", "words"], default="off",
                     help="words = burn word-level captions (transcribed from this slice when "
                          "--words is not supplied). Failures degrade to overlay-only.")
@@ -509,7 +547,9 @@ def main():
     # 2) fit/crop to 9:16, keep original audio (or silence if the clip is quiet).
     body = str(tmpdir / "body.mp4")
     try:
-        if args.fit == "crop":
+        if args.fit in ("bands", "wide"):
+            normalize_bands(src, start, seg, body)
+        elif args.fit == "crop":
             normalize_crop(src, start, seg, body)
         else:
             brv.normalize(src, start, seg, body)
@@ -529,7 +569,8 @@ def main():
         build_kinetic_ass(args.title, args.handle, body_dur, str(tmpdir / ass_name),
                           words=caption_words,
                           cta_dur=args.cta_dur if args.cta else 0.0,
-                          cta_text=args.cta_text, theme=theme)
+                          cta_text=args.cta_text, theme=theme,
+                          layout="bands" if args.fit in ("bands", "wide") else "crop")
     else:
         build_overlay_ass(args.title, args.handle, body_dur, str(tmpdir / ass_name),
                           args.cta_dur if args.cta else 0.0, args.cta_text, theme=theme,
@@ -594,6 +635,7 @@ def main():
         "source_reused": bool(args.source_file),
         "style": args.style,
         "fit": args.fit,
+        "layout": "bands" if args.fit in ("bands", "wide") else args.fit,
         "caption_word_count": len(caption_words),
         "width": OUT_W, "height": OUT_H,
         "music": os.path.basename(music) if (music and os.path.isfile(music)) else None,

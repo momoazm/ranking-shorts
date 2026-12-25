@@ -13,6 +13,7 @@ Usage:
         [--privacy public] [--max-videos 6] [--keep-tmp]
 """
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -618,6 +619,36 @@ def _record_video_download_failure(video_id):
         print(f"::warning::could not record shark tank download failure: {exc}", file=sys.stderr)
 
 
+# --- hybrid layout routing (2026-12-25, ported from clipping-auto) ----------
+# Tracked/full-bleed crop stays default; designed bands (whole frame, text
+# above/below) only for wide scenes. Ranking has no speaker tracker, so wide
+# detection is: explicit focus_mode/layout on the entry, wide-scene title
+# keywords, else a deterministic 1-in-5 A/B cohort (same pattern as the
+# ranked-format control) so bands can be judged on retention vs crop.
+# RANKING_LAYOUT_MODE: auto (default) | off (never bands) | always (test).
+_WIDE_KEYWORDS = ("all the sharks", "every shark", "all five sharks",
+                  "whole room", "everyone reacts", "group reaction",
+                  "the reveal", "big reveal", "full pitch", "entire pitch")
+
+
+def choose_layout(entry):
+    """Return (fit, reason): fit for build_clip.py --fit."""
+    mode = os.environ.get("RANKING_LAYOUT_MODE", "auto").strip().lower()
+    if mode == "off":
+        return "crop", "layout-off"
+    if mode == "always":
+        return "bands", "layout-always"
+    if str(entry.get("focus_mode") or entry.get("layout") or "").lower() in ("wide", "bands"):
+        return "bands", "wide-flag"
+    title = str(entry.get("source_title") or entry.get("title") or "").lower()
+    if any(k in title for k in _WIDE_KEYWORDS):
+        return "bands", "wide-keyword"
+    key = f"{entry.get('video_id') or entry.get('id') or title}#{entry.get('part_index') or ''}"
+    if int(hashlib.md5(key.encode()).hexdigest(), 16) % 5 == 4:
+        return "bands", "ab-cohort-1in5"
+    return "crop", "default-crop"
+
+
 def _publish_one_part(part, src, args, platforms, required_platforms, build_timeout=600):
     """Transcribe -> title -> build -> prepare -> captions -> publish ONE part.
 
@@ -666,12 +697,15 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
         post_title = source_hook(part) or source_title
     hook = hook or post_title
 
-    # 3) Render: full-bleed 9:16 crop, kinetic multi-color banner, word captions. One source
+    # 3) Render: full-bleed 9:16 crop by default; bands for wide/A-B cohort
+    #    (choose_layout). Kinetic banner + word captions either way. One source
     #    download is reused for every part via --source-file (fetch_source.py ran once).
+    layout_fit, layout_reason = choose_layout(part)
+    print(f"[layout] {part_id}: fit={layout_fit} ({layout_reason})", file=sys.stderr)
     build_args = [
         "--url", part.get("url") or "", "--source-file", str(src),
         "--title", hook, "--start", f"{start:.3f}", "--max-secs", f"{duration:.3f}",
-        "--handle", "@itsmomoclips", "--style", "kinetic", "--fit", "crop",
+        "--handle", "@itsmomoclips", "--style", "kinetic", "--fit", layout_fit,
         "--cta-text", "FOLLOW FOR MORE DEALS", "--out", _rel(video_path)]
     if words:
         build_args += ["--captions", "words", "--words", words]
@@ -709,7 +743,8 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
         log_context={"format": "standalone", "content_policy": "sharktank-only",
                      "title_signal_score": part.get("signal_score"),
                      "duration_sec": (media.get("contract") or {}).get("duration_sec"),
-                     "style": "kinetic",
+                     "style": "kinetic", "layout": build.get("layout") or layout_fit,
+                     "layout_reason": layout_reason,
                      "caption_words": build.get("caption_word_count"),
                      "part": f"{part.get('part_index')}/{part.get('part_total')}"},
         ig_poll_timeout=_env_int("SHARKTANK_IG_POLL_TIMEOUT", 300),
@@ -720,6 +755,7 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
     return {**record, "status": status, "title": post_title, "hook": hook,
             "title_provider": title_data.get("provider") or "source",
             "style": build.get("style"), "fit": build.get("fit"),
+            "layout": build.get("layout") or layout_fit, "layout_reason": layout_reason,
             "caption_word_count": build.get("caption_word_count"),
             "duration_sec": build.get("duration_sec"), "byte_size": build.get("byte_size"),
             "video": _rel(video_path), "delivery": delivery,
@@ -1440,10 +1476,13 @@ def main():
                 # Same competitor format the batch publishes: a --no-upload run must QA the
                 # REAL output. In kinetic mode the title IS the persistent hook banner, so the
                 # part label is deliberately not burned in -- it belongs in the description.
+                layout_fit, layout_reason = choose_layout(entry)
+                print(f"[layout] standalone: fit={layout_fit} ({layout_reason})",
+                      file=sys.stderr)
                 build_args = ["--url", entry["url"],
                               "--title", source_hook(entry),
                               "--handle", "@itsmomoclips",
-                              "--style", "kinetic", "--fit", "crop", "--captions", "words",
+                              "--style", "kinetic", "--fit", layout_fit, "--captions", "words",
                               "--start", str(entry.get("start") or 0.0),
                               "--max-secs", str(min(float(entry.get("duration") or 58.0), 59.0)),
                               "--download-deadline", "660",
