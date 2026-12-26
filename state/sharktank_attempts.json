@@ -104,11 +104,6 @@
       "count": 1,
       "last_at": 1796962612.5229933,
       "reason": "delivery_failed"
-    },
-    "520snjR2ePk#9": {
-      "count": 1,
-      "last_at": 1798306786.2115078,
-      "reason": "instagram: upload_instagram.py failed: Buffer post still sending after 300s (post 6b2ffaa608ffecf39e8e9532); check Buffer/Instagram before any retry"
     }
   }
 }
