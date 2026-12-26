@@ -9217,6 +9217,63 @@
         "caption_words": 177,
         "part": "8/13"
       }
+    },
+    {
+      "post_id": "6b2ffc622b0a8710745d38fc",
+      "posted_at": "2026-12-26T17:42:56.424407+00:00",
+      "style": "sharktank-part10",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 55.565,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 178,
+        "part": "10/13"
+      }
+    },
+    {
+      "post_id": "6b2ffd557049d377e5f3b1b0",
+      "posted_at": "2026-12-26T17:46:58.464975+00:00",
+      "style": "sharktank-part11",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 55.565,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 180,
+        "part": "11/13"
+      }
+    },
+    {
+      "post_id": "6b2ffe3feecc05c0d399e6cb",
+      "posted_at": "2026-12-26T17:52:55.779268+00:00",
+      "style": "sharktank-part12",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 55.59,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 138,
+        "part": "12/13"
+      }
     }
   ]
 }
