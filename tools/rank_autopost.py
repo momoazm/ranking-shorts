@@ -562,7 +562,8 @@ def _required_failures(delivery, platforms, required_platforms):
         entry = (delivery or {}).get(platform) or {}
         if entry.get("skipped") or entry.get("error"):
             failures.append({"platform": platform,
-                             "detail": entry.get("skipped") or entry.get("error")})
+                             "detail": entry.get("skipped") or entry.get("error"),
+                             "ambiguous": bool((entry.get("diagnostics") or {}).get("ambiguous"))})
     return failures
 
 
@@ -747,7 +748,7 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
                      "layout_reason": layout_reason,
                      "caption_words": build.get("caption_word_count"),
                      "part": f"{part.get('part_index')}/{part.get('part_total')}"},
-        ig_poll_timeout=_env_int("SHARKTANK_IG_POLL_TIMEOUT", 300),
+        ig_poll_timeout=_env_int("SHARKTANK_IG_POLL_TIMEOUT", 900),
         captions_meta=out_path)
     failures = _required_failures(delivery, platforms, required_platforms)
     status = ("published" if published and not failures
@@ -887,9 +888,16 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 # same way. Stop the batch; do not strike this part for it.
                 batch["stopped_reason"] = (detail or record.get("status") or "")[:300]
                 break
-            record_part_attempt(part_id, ok=False,
-                                reason=record.get("error") or detail
-                                or record.get("status"))
+            if ig_diag.get("ambiguous"):
+                # Buffer post may still land (run 763: still 'sending' after poll
+                # timeout, later parts posted fine). No strike: retry next run if
+                # it never lands; striking could skip a healthy part.
+                print(f"::warning::{part_id}: ambiguous Buffer delivery, no strike: {detail[:160]}",
+                      file=sys.stderr)
+            else:
+                record_part_attempt(part_id, ok=False,
+                                    reason=record.get("error") or detail
+                                    or record.get("status"))
 
     failures = [r for r in batch["results"]
                 if r.get("status") in {"build_failed", "media_invalid", "delivery_failed",
@@ -1394,7 +1402,8 @@ def main():
                                       "no_delete_without_analytics": True},
             }, handle, indent=2, ensure_ascii=True)
         emit(batch)
-        if batch.get("required_delivery_failures"):
+        _req = batch.get("required_delivery_failures") or []
+        if _req and not (batch.get("published") and all(f.get("ambiguous") for f in _req)):
             raise SystemExit(1)
         return
 
