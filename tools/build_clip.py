@@ -288,7 +288,8 @@ def _caption_events(words, total, colors, per_screen=3):
 
 
 def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
-                      cta_text="", theme=None, layout="crop"):
+                      cta_text="", theme=None, layout="crop",
+                      verdict_text="", verdict_dur=5.0):
     """Competitor-format overlay: persistent multi-color hook banner + burned word captions.
 
     Evidence (top Shark Tank / MrBeast clip Shorts): full-bleed crop, a 2-3 line ALL-CAPS
@@ -325,7 +326,10 @@ def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
         f"0,0,0,0,100,100,0,0,1,2,0,2,40,40,110,1\n"
         # CTA: last ~2s, above the handle.
         f"Style: CTA,{KINETIC_FONT},58,{colors['gold']},{colors['gold']},&H00000000,"
-        f"&H50000000,0,0,0,0,100,100,0,0,1,9,3,2,60,60,{430 if layout == 'bands' else 250},1\n\n"
+        f"&H50000000,0,0,0,0,100,100,0,0,1,9,3,2,60,60,{430 if layout == 'bands' else 250},1\n"
+        # Verdict/deal-math lower-third (final ~5s): above the CTA, below word caps.
+        f"Style: Verdict,{KINETIC_FONT},52,{colors['white']},{colors['gold']},"
+        f"&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,8,2,2,60,60,{560 if layout == 'bands' else 380},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -338,11 +342,17 @@ def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
         events.extend(_caption_events(words, total, colors))
     events.append(f"Dialogue: 2,{_ass_time(0)},{_ass_time(total)},Handle,,0,0,0,,"
                   + esc(handle))
+    if verdict_text:
+        eff = min(float(verdict_dur or 5.0), total)
+        start = max(0.0, total - eff)
+        events.append(
+            f"Dialogue: 3,{_ass_time(start)},{_ass_time(total)},Verdict,,0,0,0,,"
+            "{\\fad(150,0)}" + esc(str(verdict_text).upper())[:64])
     if cta_dur > 0 and cta_text:
         eff = min(float(cta_dur), total)
         start = max(0.0, total - eff)
         events.append(
-            f"Dialogue: 3,{_ass_time(start)},{_ass_time(total)},CTA,,0,0,0,,"
+            f"Dialogue: 4,{_ass_time(start)},{_ass_time(total)},CTA,,0,0,0,,"
             "{\\fad(150,0)\\fscx120\\fscy120\\t(0,250,\\fscx100\\fscy100)}"
             + esc(cta_text.upper())[:26])
     with open(out_path, "w", encoding="utf-8") as handle_:
@@ -409,6 +419,17 @@ def normalize_bands(src, offset, dur, out):
                 "-crf", "18", "-c:a", "aac", "-b:a", "160k", out])
 
 
+def voiceover_filter(vo_index, delay_sec, base_label="0:a"):
+    """ffmpeg chain: delay the TTS verdict to the final seconds, duck the
+    original audio under it (sidechain), mix. Returns chain ending in [a]."""
+    delay_ms = max(0, int(round(float(delay_sec or 0) * 1000)))
+    return (f"[{vo_index}:a]aresample=44100,adelay={delay_ms}|{delay_ms},"
+            f"volume=1.0,asplit=2[vo][vokey];"
+            f"[{base_label}][vokey]sidechaincompress=threshold=0.02:ratio=8:"
+            f"attack=5:release=300[ducked];"
+            f"[ducked][vo]amix=inputs=2:duration=first:dropout_transition=0[a]")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", required=True, help="Source YouTube (or direct media) URL")
@@ -455,6 +476,13 @@ def main():
     ap.add_argument("--no-cta", dest="cta", action="store_false", help="Disable the follow CTA.")
     ap.add_argument("--cta-dur", type=float, default=2.2, help="CTA pop-in length in seconds.")
     ap.add_argument("--cta-text", default="FOLLOW FOR MORE", help="Follow CTA on-screen text.")
+    ap.add_argument("--verdict-text", default="",
+                    help="Verdict/deal-math lower-third over the final --verdict-dur seconds.")
+    ap.add_argument("--verdict-dur", type=float, default=5.0)
+    ap.add_argument("--voiceover-file", default="",
+                    help="Optional TTS verdict mp3, duck-mixed in at --voiceover-at.")
+    ap.add_argument("--voiceover-at", type=float, default=0.0,
+                    help="Seconds into the clip where the voiceover starts.")
     ap.add_argument("--out", default=".tmp/final.mp4")
     args = ap.parse_args()
 
@@ -570,7 +598,9 @@ def main():
                           words=caption_words,
                           cta_dur=args.cta_dur if args.cta else 0.0,
                           cta_text=args.cta_text, theme=theme,
-                          layout="bands" if args.fit in ("bands", "wide") else "crop")
+                          layout="bands" if args.fit in ("bands", "wide") else "crop",
+                          verdict_text=args.verdict_text,
+                          verdict_dur=args.verdict_dur)
     else:
         build_overlay_ass(args.title, args.handle, body_dur, str(tmpdir / ass_name),
                           args.cta_dur if args.cta else 0.0, args.cta_text, theme=theme,
@@ -596,7 +626,25 @@ def main():
     amap = ["-map", "0:a?"]
     achain = None
     music = args.music
-    if music and os.path.isfile(music):
+    voiceover = args.voiceover_file if args.voiceover_file and \
+        os.path.isfile(args.voiceover_file) else None
+    if args.voiceover_file and not voiceover:
+        print(f"::warning::voiceover file missing ({args.voiceover_file}); "
+              f"rendering without TTS", file=sys.stderr)
+    if music and os.path.isfile(music) and voiceover:
+        # Both: music bed ducked under original, then TTS verdict duck-mixed on top.
+        inputs += ["-stream_loop", "-1", "-i", os.path.abspath(music),
+                   "-i", os.path.abspath(voiceover)]
+        achain = (f"[1:a]volume={args.music_volume}[m];"
+                  f"[0:a][m]sidechaincompress=threshold=0.03:ratio=8:attack=5:release=250[duck];"
+                  f"[0:a][duck]amix=inputs=2:duration=first:dropout_transition=0[bed];"
+                  + voiceover_filter(2, args.voiceover_at, base_label="bed"))
+        amap = ["-map", "[a]"]
+    elif voiceover:
+        inputs += ["-i", os.path.abspath(voiceover)]
+        achain = voiceover_filter(1, args.voiceover_at)
+        amap = ["-map", "[a]"]
+    elif music and os.path.isfile(music):
         # Mix a quiet bed UNDER the original audio; ducking so commentary/crowd stays on top.
         inputs += ["-stream_loop", "-1", "-i", os.path.abspath(music)]
         achain = (f"[1:a]volume={args.music_volume}[m];"
@@ -639,6 +687,8 @@ def main():
         "caption_word_count": len(caption_words),
         "width": OUT_W, "height": OUT_H,
         "music": os.path.basename(music) if (music and os.path.isfile(music)) else None,
+        "verdict_text": args.verdict_text or None,
+        "voiceover": os.path.basename(voiceover) if voiceover else None,
         "badge": args.badge if args.style == "classic" else None,
     })
 

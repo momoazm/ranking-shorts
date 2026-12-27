@@ -59,6 +59,11 @@ class BatchPlannerTest(unittest.TestCase):
         self.final_part = os.path.join(self.tmp, "part.mp4")
         Path(self.final_part).write_bytes(b"mp4")
 
+        # Pacing (cap/spacing) has its own tests; batch-mechanics tests post
+        # several parts in one run, so spacing is off here.
+        env_patcher = mock.patch.dict(os.environ, {"SHARKTANK_MIN_GAP_SEC": "0"})
+        env_patcher.start()
+        self.addCleanup(env_patcher.stop)
         patches = [
             ("SHARKTANK_ATTEMPTS", os.path.join(self.tmp, "attempts.json")),
             ("SHARKTANK_DAILY", os.path.join(self.tmp, "daily.json")),

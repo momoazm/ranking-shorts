@@ -381,8 +381,155 @@ def record_post_time():
 
 
 def sharktank_daily_max():
-    """IG's published-posts cap is 25/24h; stay below it with headroom for manual posts."""
-    return max(1, _env_int("SHARKTANK_DAILY_MAX", 15))
+    """Max parts per rolling 24h (2026-12-27 pacing: 30 posts/2.4d, 11/30 zero-view).
+
+    Default 4/day; SHARKTANK_DAILY_MAX overrides (set 15 to restore the old cap,
+    which was IG-headroom-based, not growth-based). Reversible config, no code edit.
+    """
+    return max(1, _env_int("SHARKTANK_DAILY_MAX", 4))
+
+
+def sharktank_min_gap_sec():
+    """Min seconds between two published parts (default 3h; 0 disables spacing)."""
+    return max(0.0, _env_float("SHARKTANK_MIN_GAP_SEC", 3 * 3600.0))
+
+
+def pacing_decision(now, post_times, daily_max=None, min_gap_sec=None):
+    """Pure pacing gate -> (allowed, reason, next_eligible_epoch_or_None, used_24h).
+
+    Cap is rolling-24h (matches state/sharktank_daily.json); spacing is measured
+    from the most recent publish, including one earlier in the same run, so a
+    batch can no longer burst 4 parts in minutes. reason: ok|daily_cap|spacing.
+    """
+    daily_max = sharktank_daily_max() if daily_max is None else int(daily_max)
+    min_gap_sec = sharktank_min_gap_sec() if min_gap_sec is None else float(min_gap_sec)
+    recent = sorted(t for t in (post_times or []) if now - 24 * 3600 <= t <= now + 60)
+    if len(recent) >= daily_max:
+        return False, "daily_cap", recent[0] + 24 * 3600, len(recent)
+    if min_gap_sec > 0 and recent and now - recent[-1] < min_gap_sec:
+        return False, "spacing", recent[-1] + min_gap_sec, len(recent)
+    return True, "ok", None, len(recent)
+
+
+# --- Dedupe guard (2026-12-27: duplicate Part 9 posted, 0 views) -----------------
+# The published ledger is state/used_clips.json; a part id is "<video_id>#<index>",
+# so id == part_id+source. Check BOTH the raw id and the reconstructed key so a
+# finder id-format drift cannot re-offer a live part.
+def load_used_ids(path=None):
+    data = load_json(path or HISTORY) or {}
+    used = data.get("used") if isinstance(data, dict) else []
+    return {str(u) for u in (used or []) if u}
+
+
+def part_dedupe_keys(part):
+    keys = set()
+    if part.get("id"):
+        keys.add(str(part["id"]))
+    if part.get("video_id") and part.get("part_index") is not None:
+        keys.add(f"{part['video_id']}#{part['part_index']}")
+    return keys
+
+
+def is_already_published(part, used_ids=None):
+    used = load_used_ids() if used_ids is None else {str(u) for u in used_ids}
+    return bool(part_dedupe_keys(part) & used)
+
+
+# --- Hook A/B by part parity (2026-12-27) ----------------------------------------
+# Odd part = A "superlative" first-frame hook; even part = B control (existing
+# title_part hook). BOTH arms get the verdict/deal-math lower-third (final 5s,
+# build_clip --verdict-text) and the arguable caption prompt, so the only
+# difference measured is the hook style. Variant is logged per post
+# (log_context.hook_variant + batch record) for zero-rate/median/comments.
+# RANKING_HOOK_AB=off restores the legacy hook with no verdict/prompt.
+_MONEY_RE = re.compile(r"\$\s?([0-9][0-9,]*(?:\.[0-9]+)?)\s*([KMB]|million|billion|thousand)?", re.I)
+_PCT_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*%")
+_SUPERLATIVES = ("WORST PITCH EVER?", "CRAZIEST ASK EVER?", "BOLDEST PITCH EVER?",
+                 "RISKIEST DEAL EVER?")
+_CAPTION_PROMPTS = ("Would you take this deal, or walk away?",
+                    "Team founder or team sharks?",
+                    "What % would YOU give up for this money?",
+                    "Deal or no deal - and why?")
+
+
+def _money_value(text):
+    m = _MONEY_RE.search(str(text or ""))
+    if not m:
+        return None, None
+    value = float(m.group(1).replace(",", ""))
+    mult = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6,
+            "b": 1e9, "billion": 1e9}.get((m.group(2) or "").lower(), 1.0)
+    return value * mult, m.group(0).replace(" ", "").upper()
+
+
+def _fmt_money(value):
+    if value >= 1e6:
+        return f"${value / 1e6:.2f}".rstrip("0").rstrip(".") + "M"
+    if value >= 1e3:
+        return f"${value / 1e3:.0f}K"
+    return f"${value:.0f}"
+
+
+def choose_hook_variant(part):
+    """'superlative_a' (odd part) | 'control_b' (even) | 'legacy' (A/B off)."""
+    if os.environ.get("RANKING_HOOK_AB", "on").strip().lower() in ("off", "0", "false"):
+        return "legacy"
+    try:
+        index = int(part.get("part_index") or 1)
+    except (TypeError, ValueError):
+        index = 1
+    return "superlative_a" if index % 2 == 1 else "control_b"
+
+
+def superlative_hook(part, title="", hook=""):
+    """Deterministic question-form superlative; money/pct stakes when present."""
+    text = f"{title} {hook}"
+    _value, money = _money_value(text)
+    pct = _PCT_RE.search(text)
+    if money and pct:
+        return f"{money} FOR {pct.group(1)}%?!"[:32]
+    if money:
+        return f"{money} FOR THIS?!"[:32]
+    try:
+        index = int(part.get("part_index") or 1)
+    except (TypeError, ValueError):
+        index = 1
+    return _SUPERLATIVES[(index // 2) % len(_SUPERLATIVES)]
+
+
+def verdict_text(part, title="", hook=""):
+    """Final-5s lower-third: deal-math when the ask is parseable, else verdict Q.
+
+    Never asserts an outcome we do not know (deal/no-deal is the viewer's call).
+    """
+    text = f"{title} {hook}"
+    value, money = _money_value(text)
+    pct = _PCT_RE.search(text)
+    if value and pct and float(pct.group(1)) > 0:
+        valuation = value / (float(pct.group(1)) / 100.0)
+        return f"ASK {money} FOR {pct.group(1)}% = {_fmt_money(valuation)} VALUATION"
+    if money:
+        return f"THE ASK: {money} - DEAL OR NO DEAL?"
+    return "VERDICT TIME: DEAL OR NO DEAL?"
+
+
+def caption_prompt(part):
+    try:
+        index = int(part.get("part_index") or 1)
+    except (TypeError, ValueError):
+        index = 1
+    return _CAPTION_PROMPTS[(index - 1) % len(_CAPTION_PROMPTS)]
+
+
+def tts_verdict_enabled():
+    """TTS verdict line is flagged OFF by default (RANKING_TTS_VERDICT=1 enables).
+
+    Infra exists (edge-tts in requirements + tools/generate_voiceover.py --text,
+    free/keyless) and build_clip can duck-mix it over the final 5s, but a spoken
+    line over live pitch dialogue is a creative risk to audition in a no-upload
+    run first, not to ship blind on the scheduled path.
+    """
+    return os.environ.get("RANKING_TTS_VERDICT", "0").strip().lower() in ("1", "on", "true")
 
 
 def group_parts_by_video(entries, attempts=None, now=None, dead=SHARKTANK_DEAD_STRIKES):
@@ -697,17 +844,45 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
     if not post_title:
         post_title = source_hook(part) or source_title
     hook = hook or post_title
+    # Hook A/B (parity): A replaces the first-frame banner with a superlative
+    # question; B keeps the title_part hook. Verdict lower-third + caption
+    # prompt apply to both arms; legacy (A/B off) keeps the old render exactly.
+    hook_variant = choose_hook_variant(part)
+    banner_hook = (superlative_hook(part, post_title, hook)
+                   if hook_variant == "superlative_a" else hook)
+    verdict = "" if hook_variant == "legacy" else verdict_text(part, post_title, hook)
+    prompt = "" if hook_variant == "legacy" else caption_prompt(part)
+    print(f"[hook] {part_id}: variant={hook_variant} banner={banner_hook!r} "
+          f"verdict={verdict!r}", file=sys.stderr)
 
     # 3) Render: full-bleed 9:16 crop by default; bands for wide/A-B cohort
     #    (choose_layout). Kinetic banner + word captions either way. One source
     #    download is reused for every part via --source-file (fetch_source.py ran once).
     layout_fit, layout_reason = choose_layout(part)
     print(f"[layout] {part_id}: fit={layout_fit} ({layout_reason})", file=sys.stderr)
+    # Optional TTS verdict (flagged off by default): edge-tts via the existing
+    # generate_voiceover.py; any failure degrades to the text lower-third only.
+    voiceover_path = None
+    if verdict and tts_verdict_enabled():
+        vo_out = scratch / "verdict.mp3"
+        _vo, vo_err = run_tool_safe("generate_voiceover.py", [
+            "--text", verdict.replace("=", "equals").title() + ". Deal or no deal?",
+            "--engine", "edge", "--out", _rel(vo_out)], timeout=120)
+        if vo_err or not vo_out.is_file():
+            print(f"::warning::{part_id}: TTS verdict failed "
+                  f"({str(vo_err)[:120]}); text lower-third only", file=sys.stderr)
+        else:
+            voiceover_path = _rel(vo_out)
     build_args = [
         "--url", part.get("url") or "", "--source-file", str(src),
-        "--title", hook, "--start", f"{start:.3f}", "--max-secs", f"{duration:.3f}",
+        "--title", banner_hook, "--start", f"{start:.3f}", "--max-secs", f"{duration:.3f}",
         "--handle", "@itsmomoclips", "--style", "kinetic", "--fit", layout_fit,
         "--cta-text", "FOLLOW FOR MORE DEALS", "--out", _rel(video_path)]
+    if verdict:
+        build_args += ["--verdict-text", verdict, "--verdict-dur", "5"]
+    if voiceover_path:
+        build_args += ["--voiceover-file", voiceover_path,
+                       "--voiceover-at", f"{max(0.0, duration - 5.0):.3f}"]
     if words:
         build_args += ["--captions", "words", "--words", words]
     else:
@@ -735,6 +910,12 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
                                    core=SHARKTANK_CORE)
     if cap_err:
         print(f"::warning::{part_id}: caption build failed ({str(cap_err)[:120]})", file=sys.stderr)
+    if prompt:
+        # Arguable prompt ENDS the Instagram caption (after hashtags) to invite
+        # comments; build_captions puts hashtags last, so append after it.
+        ig_caption = (meta.get("instagram") or {}).get("caption") or description
+        if prompt not in ig_caption:
+            meta.setdefault("instagram", {})["caption"] = f"{ig_caption}\n\n{prompt}"
 
     # 6) Publish.
     delivery, published = deliver_media(
@@ -747,6 +928,10 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
                      "style": "kinetic", "layout": build.get("layout") or layout_fit,
                      "layout_reason": layout_reason,
                      "caption_words": build.get("caption_word_count"),
+                     "hook_variant": hook_variant, "banner_hook": banner_hook,
+                     "verdict_text": verdict or None,
+                     "tts_verdict": bool(voiceover_path),
+                     "part_id": part_id, "video_id": part.get("video_id"),
                      "part": f"{part.get('part_index')}/{part.get('part_total')}"},
         ig_poll_timeout=_env_int("SHARKTANK_IG_POLL_TIMEOUT", 900),
         captions_meta=out_path)
@@ -754,6 +939,9 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
     status = ("published" if published and not failures
               else "partial_upload" if published else "delivery_failed")
     return {**record, "status": status, "title": post_title, "hook": hook,
+            "hook_variant": hook_variant, "banner_hook": banner_hook,
+            "verdict_text": verdict or None, "caption_prompt": prompt or None,
+            "tts_verdict": bool(voiceover_path),
             "title_provider": title_data.get("provider") or "source",
             "style": build.get("style"), "fit": build.get("fit"),
             "layout": build.get("layout") or layout_fit, "layout_reason": layout_reason,
@@ -787,12 +975,29 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                        if args.batch_deadline_sec is None else float(args.batch_deadline_sec))
     deadline = started + deadline_sec
     daily_max = sharktank_daily_max()
-    budget = max(0, daily_max - len(recent_post_times(24)))
+    min_gap_sec = sharktank_min_gap_sec()
+    post_times = recent_post_times(24)
+    allowed, pacing_reason, next_eligible, used_24h = pacing_decision(
+        time.time(), post_times, daily_max, min_gap_sec)
+    budget = max(0, daily_max - used_24h) if allowed else 0
     wanted = int(args.parts_per_run or 0)
     if wanted > 0:
         budget = min(budget, wanted)
     groups = group_parts_by_video(pool)
-    plan = [(video_id, part) for video_id, parts in groups for part in parts][:budget]
+    # Dedupe guard: a part already in the published ledger is never re-planned,
+    # even if the finder re-offers it (duplicate Part 9, 2026-12-27).
+    used_ids = load_used_ids()
+    candidates = [(video_id, part) for video_id, parts in groups for part in parts]
+    skipped_dedupe = [{"id": part.get("id"), "video_id": video_id,
+                       "status": "skipped_dedupe"}
+                      for video_id, part in candidates
+                      if is_already_published(part, used_ids)]
+    if skipped_dedupe:
+        print(f"::warning::dedupe guard skipped {len(skipped_dedupe)} already-published "
+              f"part(s): {[d['id'] for d in skipped_dedupe]}", file=sys.stderr)
+    candidates = [(v, part) for v, part in candidates
+                  if not is_already_published(part, used_ids)]
+    plan = candidates[:budget]
 
     # Parts the planner set aside for strikes are reported, not silently dropped: the run's
     # artifact must show exactly which part is on probation and why it did not post.
@@ -809,12 +1014,17 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
         "content_policy": "sharktank-only", "video": topic.get("video"),
         "parts_per_run": wanted, "planned": len(plan), "results": [],
         "skipped_strikes": skipped_strikes,
+        "skipped_dedupe": skipped_dedupe,
         "daily_max": daily_max, "daily_budget_left": budget,
+        "min_gap_sec": min_gap_sec, "pacing_reason": pacing_reason,
+        "next_eligible_at": next_eligible, "posts_last_24h": used_24h,
         "post_gap_sec": float(args.part_gap_sec or 0.0), "batch_deadline_sec": deadline_sec,
         "delivery": {}, "elapsed_sec": 0.0,
     }
     if not plan:
-        batch["status"] = "daily_budget_exhausted" if budget <= 0 else "no_parts"
+        batch["status"] = ("daily_budget_exhausted" if pacing_reason == "daily_cap"
+                           else "spacing_hold" if pacing_reason == "spacing"
+                           else "daily_budget_exhausted" if budget <= 0 else "no_parts")
         batch["elapsed_sec"] = round(time.time() - started, 1)
         _atomic_json(SHARKTANK_BATCH_RESULT, batch)
         return batch
@@ -823,6 +1033,22 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
     published_count, last_video, last_record = 0, None, None
     for video_id, part in plan:
         part_id = part.get("id")
+        # Re-check both guards at publish time: an earlier part in THIS run (or a
+        # concurrent run's ledger commit) may have consumed the slot/part since
+        # planning. Spacing/cap block = stop, never sleep hours inside a run.
+        if is_already_published(part):
+            batch["results"].append({"id": part_id, "video_id": video_id,
+                                     "status": "skipped_dedupe"})
+            continue
+        ok_now, reason_now, next_now, _used_now = pacing_decision(
+            time.time(), recent_post_times(24), daily_max, min_gap_sec)
+        if not ok_now:
+            batch["results"].append({"id": part_id, "video_id": video_id,
+                                     "status": f"skipped_{reason_now}",
+                                     "next_eligible_at": next_now})
+            batch["pacing_reason"] = reason_now
+            batch["next_eligible_at"] = next_now
+            break
         if video_id in failed_videos:
             batch["results"].append({"id": part_id, "video_id": video_id,
                                      "status": "source_failed"})
@@ -889,11 +1115,34 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 batch["stopped_reason"] = (detail or record.get("status") or "")[:300]
                 break
             if ig_diag.get("ambiguous"):
-                # Buffer post may still land (run 763: still 'sending' after poll
-                # timeout, later parts posted fine). No strike: retry next run if
-                # it never lands; striking could skip a healthy part.
-                print(f"::warning::{part_id}: ambiguous Buffer delivery, no strike: {detail[:160]}",
-                      file=sys.stderr)
+                # Buffer post may still land (900s poll, still 'sending'). ADOPT-OR-SKIP
+                # (2026-12-27): ledger the part as published and count it against
+                # cap/spacing, never repost it -- retrying an ambiguous part is how
+                # duplicate Part 9 happened. Trade-off: if it truly never lands, that
+                # one part is skipped; a duplicate costs more (zero-view + spam signal).
+                # No strike either way.
+                print(f"::warning::{part_id}: ambiguous Buffer delivery, adopting as "
+                      f"published (no repost): {detail[:160]}", file=sys.stderr)
+                record_used_ids([part_id])
+                record_part_attempt(part_id, ok=True)
+                record_post_time()
+                published_count += 1
+                record["status"] = "ambiguous_adopted"
+                record["ambiguous_adopted"] = True
+                if ig_diag.get("post_id"):
+                    try:
+                        log_ig_post(ig_diag["post_id"],
+                                    style=f"sharktank-part{part.get('part_index')}",
+                                    context={"source": "rank_autopost",
+                                             "ambiguous_adopted": True,
+                                             "part_id": part_id,
+                                             "video_id": video_id,
+                                             "hook_variant": record.get("hook_variant")})
+                    except Exception as exc:
+                        print(f"::warning::could not log adopted post: {exc}",
+                              file=sys.stderr)
+                last_video = record.get("video") or last_video
+                last_record = record
             else:
                 record_part_attempt(part_id, ok=False,
                                     reason=record.get("error") or detail
@@ -1127,11 +1376,13 @@ def main():
     ap.add_argument("--per-clip", type=float, default=24.0,
                     help="Max seconds shown per clip; longer clips show their END (the payoff)")
     ap.add_argument("--max-videos", type=int, default=int(os.environ.get("MAX_DAILY_VIDEOS", "6")))
-    # Shark Tank batch: the channel has ~8 parts per episode and used to post exactly one per
-    # slot, so episodes took days to finish. `0` = every remaining part the 24h budget allows.
+    # Shark Tank batch: pacing (2026-12-27) caps this at SHARKTANK_DAILY_MAX=4 per
+    # rolling 24h with SHARKTANK_MIN_GAP_SEC=10800 (3h) between publishes, so in
+    # practice one part posts per slot and later slots that day hold. `0` = every
+    # remaining part the pacing budget allows.
     ap.add_argument("--parts-per-run", type=int,
                     default=_env_int("SHARKTANK_PARTS_PER_RUN", 4),
-                    help="Shark Tank: parts to post in ONE run (0 = all remaining).")
+                    help="Shark Tank: parts to post in ONE run (0 = all pacing allows).")
     ap.add_argument("--part-gap-sec", type=float,
                     default=_env_float("SHARKTANK_PART_GAP_SEC", 45.0),
                     help="Shark Tank: seconds between two published parts.")
@@ -1162,7 +1413,7 @@ def main():
     t0 = time.time()
     publishing = not args.no_upload
     # The old per-run MAX_DAILY_VIDEOS gate is a streamer/ranking control. The chop account is
-    # paced by its own rolling 24h budget (state/sharktank_daily.json, 15/24h by default):
+    # paced by its own rolling 24h budget (state/sharktank_daily.json, 4/24h + 3h spacing):
     # a fixed per-run cap of 6 would stop the batch after its first slot of the day.
     if publishing and not sharktank_run:
         if daily_used() >= args.max_videos:
