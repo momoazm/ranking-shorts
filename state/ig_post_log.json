@@ -9369,6 +9369,25 @@
         "caption_words": 180,
         "part": "6/12"
       }
+    },
+    {
+      "post_id": "6b30a9547c55a0d3257c59d9",
+      "posted_at": "2026-12-27T06:00:32.772190+00:00",
+      "style": "sharktank-part7",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 59.025,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 184,
+        "part": "7/12"
+      }
     }
   ]
 }
