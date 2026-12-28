@@ -27,6 +27,8 @@ from pathlib import Path
 
 from _common import emit, load_env, log_ig_post
 
+import daily_tests
+
 ROOT = Path(__file__).resolve().parent.parent
 TMP = ROOT / ".tmp"
 PY = sys.executable
@@ -529,7 +531,84 @@ def tts_verdict_enabled():
     line over live pitch dialogue is a creative risk to audition in a no-upload
     run first, not to ship blind on the scheduled path.
     """
-    return os.environ.get("RANKING_TTS_VERDICT", "0").strip().lower() in ("1", "on", "true")
+    # AI-label gate (2026-12-28): realistic AI voiceover needs Instagram's
+    # AI label or the post is recommendation-ineligible; whether Buffer/API
+    # can set the label is UNVERIFIED. TTS therefore needs BOTH flags, and
+    # RANKING_TTS_AI_LABEL_VERIFIED must stay unset until that route is
+    # proven in a no-upload/manual check. Do not enable for a daily test.
+    return (os.environ.get("RANKING_TTS_VERDICT", "0").strip().lower() in ("1", "on", "true")
+            and os.environ.get("RANKING_TTS_AI_LABEL_VERIFIED", "0").strip().lower()
+            in ("1", "on", "true"))
+
+
+# --- Daily feature tests (2026-12-28, tools/daily_tests.py) -------------------
+# One feature per Cairo day (Dec 29-Jan 4 calendar) on test slots, shipped
+# stack on champion/control slots (pattern T C C T). Kill switches:
+# DAILY_TESTS_ENABLED / _FEATURE / _DISABLED / _ARM_PCT (repo Variables).
+# Tagging: treatment block in log_context + batch record + append-only
+# state/experiment_ledger.jsonl on publish/ambiguous-adopt.
+def daily_treatment(part, now=None):
+    """Treatment for this part: slot = parts already published today (Cairo),
+    so a failed publish never consumes a slot and arms interleave by day."""
+    now = time.time() if now is None else now
+    data = load_json(SHARKTANK_DAILY) or {}
+    post_times = []
+    for value in (data.get("posts") if isinstance(data, dict) else []) or []:
+        try:
+            post_times.append(float(value))
+        except (TypeError, ValueError):
+            continue
+    slot = daily_tests.slot_index_for(post_times, now)
+    return daily_tests.resolve_treatment(
+        os.environ, now, slot, source_id=part.get("video_id"),
+        part_key=part.get("id"))
+
+
+def append_experiment_ledger(record, delivery_status, buffer_post_id=None):
+    """Ledger row for a published/adopted part. Never raises: a ledger
+    failure must not fail or duplicate a publish (warn loudly instead)."""
+    try:
+        treatment = record.get("treatment") or {}
+        row = daily_tests.ledger_row(
+            treatment,
+            buffer_post_id=buffer_post_id,
+            delivery_status=delivery_status,
+            published_at=(None if delivery_status == "ambiguous_adopted"
+                          else record.get("published_at")),
+            source_id=record.get("video_id"),
+            source_title=record.get("title"),
+            part_id=record.get("id"),
+            part_index=record.get("part_index"),
+            part_total=record.get("part_total"),
+            duration_sec=record.get("duration_sec"),
+            co_treatments={
+                "layout": record.get("layout"),
+                "layout_reason": record.get("layout_reason"),
+                "hook_variant": record.get("hook_variant"),
+                "overlay_lang": record.get("overlay_lang"),
+                "cliffhanger_assigned": None,
+                "cliffhanger_applied": None,
+                "caption_prompt_id": None,
+                "hashtag_set": SHARKTANK_TAGS,
+                "tts_verdict": bool(record.get("tts_verdict")),
+                "stakes_hook_applied": None,
+                "caption_style": None,
+            },
+            render={
+                "banner_hook": record.get("banner_hook"),
+                "verdict_text": record.get("verdict_text"),
+                "caption_prompt": record.get("caption_prompt"),
+                "daily_feature": record.get("daily_feature"),
+                "daily_feature_applied": record.get("daily_feature_applied"),
+                "daily_feature_skipped": record.get("daily_feature_skipped"),
+                "daily_detail": record.get("daily_detail"),
+            },
+            manual_run=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch")
+        daily_tests.append_ledger(row, root=ROOT)
+        return row
+    except Exception as exc:
+        print(f"::warning::experiment ledger append failed: {exc}", file=sys.stderr)
+        return None
 
 
 def group_parts_by_video(entries, attempts=None, now=None, dead=SHARKTANK_DEAD_STRIKES):
@@ -855,6 +934,100 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
     print(f"[hook] {part_id}: variant={hook_variant} banner={banner_hook!r} "
           f"verdict={verdict!r}", file=sys.stderr)
 
+    # Daily test assignment + render plan. Control/champion arm = shipped
+    # stack untouched. A test feature that cannot apply safely (unparsed
+    # ask, spoiler guard, no sourced outcome...) posts control and logs
+    # daily_feature_skipped -- it never blocks or degrades the part.
+    treatment = daily_treatment(part)
+    daily_feature = treatment.get("feature_id")
+    daily_applied, daily_skipped, daily_detail = False, None, {}
+    render_duration = duration
+    extra_build_args = []
+    suppress_verdict = False
+    overlay_lang = "en"
+    arabic_banner_text = ""
+    outcome_entry = None
+    if treatment.get("arm") == "test" and treatment.get("feature_rendered"):
+        feat = treatment["feature_rendered"]
+        if feat == "st_send_caption":
+            if daily_tests.parse_ask(f"{post_title} {hook}")[0]:
+                daily_applied = True  # caption stage below
+            else:
+                daily_skipped = "unparsed_ask"
+        elif feat == "st_reaction_open":
+            plan, why = daily_tests.reaction_open_plan(duration, post_title, hook)
+            if plan:
+                daily_applied, daily_detail = True, plan
+                render_duration = plan["body_sec"]
+                extra_build_args += [
+                    "--reaction-open-sec", str(plan["opener_sec"]),
+                    "--reaction-tail-start",
+                    f"{start + duration - plan['opener_sec']:.3f}"]
+            else:
+                daily_skipped = why
+        elif feat == "st_scoreboard":
+            cells = daily_tests.scoreboard_cells(post_title, hook)
+            daily_applied, daily_detail = True, {"cells": cells}
+            suppress_verdict = True  # scoreboard replaces final-5s verdict
+            extra_build_args += ["--scoreboard-cells", json.dumps(cells)]
+        elif feat == "st_arabic_verdict":
+            # Caption layer always; burned-in Arabic only after font QA.
+            daily_applied = True
+            overlay_lang = "ar+en"
+            _cap, arabic_banner_text, _prompt = daily_tests.arabic_caption(
+                "", part.get("part_index"))
+            if os.environ.get("RANKING_ARABIC_FONT_VERIFIED", "0") == "1":
+                extra_build_args += ["--arabic-banner", arabic_banner_text]
+                daily_detail = {"arabic_overlay": True}
+            else:
+                daily_detail = {"arabic_overlay": False,
+                                "arabic_overlay_skipped": "font_unverified"}
+        elif feat == "st_over_under":
+            stamp, reason = daily_tests.over_under_stamp(post_title, hook)
+            if stamp:
+                daily_applied = True
+                daily_detail = {"stamp": stamp, "stamp_reason": reason}
+                extra_build_args += ["--stamp-text", f"{stamp} - {reason}"]
+                prompt = f"I stamped this {stamp}. What did I get wrong?"
+            else:
+                daily_skipped = reason
+        elif feat == "st_short_cut":
+            word_list = []
+            if words:
+                try:
+                    payload = json.loads((ROOT / words).read_text(encoding="utf-8"))
+                    word_list = payload.get("words") if isinstance(payload, dict) else payload
+                except (OSError, json.JSONDecodeError):
+                    word_list = []
+            plan, why = daily_tests.short_cut_plan(word_list, duration)
+            if plan:
+                daily_applied, daily_detail = True, plan
+                extra_build_args += ["--keep-segments", json.dumps(plan["keep"])]
+            else:
+                daily_skipped = f"short_cut_skipped:{why}"
+        elif feat == "st_outcome_card":
+            outcomes = []
+            try:
+                outcomes = json.loads((ROOT / "config" / "outcomes.json")
+                                      .read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                outcomes = []
+            outcome_entry, why = daily_tests.outcome_for(
+                outcomes, source_title, part.get("part_index"),
+                part.get("part_total"))
+            if outcome_entry:
+                daily_applied = True
+                daily_detail = {"outcome_source": outcome_entry.get("source"),
+                                "outcome_checked": outcome_entry.get("checked")}
+                suppress_verdict = True
+                extra_build_args += ["--outcome-text",
+                                     f"WHERE ARE THEY NOW? {outcome_entry['text']}"]
+            else:
+                daily_skipped = why
+    print(f"[daily-test] {part_id}: feature={daily_feature} "
+          f"arm={treatment.get('arm')} slot={treatment.get('slot_index')} "
+          f"applied={daily_applied} skipped={daily_skipped}", file=sys.stderr)
+
     # 3) Render: full-bleed 9:16 crop by default; bands for wide/A-B cohort
     #    (choose_layout). Kinetic banner + word captions either way. One source
     #    download is reused for every part via --source-file (fetch_source.py ran once).
@@ -875,11 +1048,13 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
             voiceover_path = _rel(vo_out)
     build_args = [
         "--url", part.get("url") or "", "--source-file", str(src),
-        "--title", banner_hook, "--start", f"{start:.3f}", "--max-secs", f"{duration:.3f}",
+        "--title", banner_hook, "--start", f"{start:.3f}",
+        "--max-secs", f"{render_duration:.3f}",
         "--handle", "@itsmomoclips", "--style", "kinetic", "--fit", layout_fit,
         "--cta-text", "FOLLOW FOR MORE DEALS", "--out", _rel(video_path)]
-    if verdict:
+    if verdict and not suppress_verdict:
         build_args += ["--verdict-text", verdict, "--verdict-dur", "5"]
+    build_args += extra_build_args
     if voiceover_path:
         build_args += ["--voiceover-file", voiceover_path,
                        "--voiceover-at", f"{max(0.0, duration - 5.0):.3f}"]
@@ -910,12 +1085,34 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
                                    core=SHARKTANK_CORE)
     if cap_err:
         print(f"::warning::{part_id}: caption build failed ({str(cap_err)[:120]})", file=sys.stderr)
-    if prompt:
-        # Arguable prompt ENDS the Instagram caption (after hashtags) to invite
-        # comments; build_captions puts hashtags last, so append after it.
-        ig_caption = (meta.get("instagram") or {}).get("caption") or description
-        if prompt not in ig_caption:
-            meta.setdefault("instagram", {})["caption"] = f"{ig_caption}\n\n{prompt}"
+    base_caption = (meta.get("instagram") or {}).get("caption") or description
+    if daily_applied and daily_feature == "st_send_caption":
+        # Day 1: searchable headline + named send recipient replaces the
+        # template caption (prompt + hashtags carried inside).
+        sent = daily_tests.send_caption(base_caption, post_title, hook,
+                                        part.get("part_index"), prompt)
+        if sent:
+            meta.setdefault("instagram", {})["caption"] = sent
+        else:
+            daily_applied, daily_skipped = False, "unparsed_ask"
+    elif daily_applied and daily_feature == "st_arabic_verdict":
+        cap, _banner, _ar_prompt = daily_tests.arabic_caption(
+            base_caption, part.get("part_index"))
+        meta.setdefault("instagram", {})["caption"] = cap
+        if prompt and prompt not in cap:
+            meta["instagram"]["caption"] = f"{cap}\n\n{prompt}"
+    else:
+        if prompt:
+            # Arguable prompt ENDS the Instagram caption (after hashtags) to
+            # invite comments; build_captions puts hashtags last.
+            if prompt not in base_caption:
+                meta.setdefault("instagram", {})["caption"] = \
+                    f"{base_caption}\n\n{prompt}"
+        if daily_applied and daily_feature == "st_outcome_card" and outcome_entry:
+            recap = (f"Save this ranking: {verdict or 'deal or no deal?'} | "
+                     f"Part {part.get('part_index')} - full ranking in profile")
+            meta.setdefault("instagram", {})["caption"] = \
+                f"{meta['instagram'].get('caption') or base_caption}\n\n{recap}"
 
     # 6) Publish.
     delivery, published = deliver_media(
@@ -931,6 +1128,12 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
                      "hook_variant": hook_variant, "banner_hook": banner_hook,
                      "verdict_text": verdict or None,
                      "tts_verdict": bool(voiceover_path),
+                     "caption_prompt": prompt or None,
+                     "daily_test": daily_feature,
+                     "daily_test_arm": treatment.get("arm"),
+                     "daily_feature_applied": daily_applied,
+                     "daily_feature_skipped": daily_skipped,
+                     "treatment": treatment,
                      "part_id": part_id, "video_id": part.get("video_id"),
                      "part": f"{part.get('part_index')}/{part.get('part_total')}"},
         ig_poll_timeout=_env_int("SHARKTANK_IG_POLL_TIMEOUT", 900),
@@ -946,6 +1149,11 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
             "style": build.get("style"), "fit": build.get("fit"),
             "layout": build.get("layout") or layout_fit, "layout_reason": layout_reason,
             "caption_word_count": build.get("caption_word_count"),
+            "treatment": treatment, "daily_test": daily_feature,
+            "daily_test_arm": treatment.get("arm"),
+            "daily_feature_applied": daily_applied,
+            "daily_feature_skipped": daily_skipped,
+            "daily_detail": daily_detail, "overlay_lang": overlay_lang,
             "duration_sec": build.get("duration_sec"), "byte_size": build.get("byte_size"),
             "video": _rel(video_path), "delivery": delivery,
             "required_delivery_failures": failures}
@@ -1094,6 +1302,10 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
             record_used_ids([part_id])
             record_part_attempt(part_id, ok=True)
             record_post_time()
+            append_experiment_ledger(
+                record, "published",
+                buffer_post_id=((record.get("delivery") or {})
+                                .get("instagram") or {}).get("media_id"))
             last_video = record.get("video")
             last_record = record
             batch["delivery"].setdefault("instagram", []).append(
@@ -1129,15 +1341,27 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 published_count += 1
                 record["status"] = "ambiguous_adopted"
                 record["ambiguous_adopted"] = True
+                append_experiment_ledger(record, "ambiguous_adopted",
+                                         buffer_post_id=ig_diag.get("post_id"))
                 if ig_diag.get("post_id"):
                     try:
+                        # Full treatment block (was hook_variant only): an
+                        # adopted post must be scoreable/excludable, not a
+                        # tagging hole.
                         log_ig_post(ig_diag["post_id"],
                                     style=f"sharktank-part{part.get('part_index')}",
                                     context={"source": "rank_autopost",
                                              "ambiguous_adopted": True,
                                              "part_id": part_id,
                                              "video_id": video_id,
-                                             "hook_variant": record.get("hook_variant")})
+                                             "hook_variant": record.get("hook_variant"),
+                                             "layout": record.get("layout"),
+                                             "layout_reason": record.get("layout_reason"),
+                                             "verdict_text": record.get("verdict_text"),
+                                             "caption_prompt": record.get("caption_prompt"),
+                                             "daily_test": record.get("daily_test"),
+                                             "daily_test_arm": record.get("daily_test_arm"),
+                                             "treatment": record.get("treatment")})
                     except Exception as exc:
                         print(f"::warning::could not log adopted post: {exc}",
                               file=sys.stderr)

@@ -1,0 +1,4 @@
+[
+  {"match": "", "text": "", "source": "", "checked": "",
+   "_template": "Copy this object per pitch: match = lowercase substring of source title, text = outcome card line (e.g. 'Still selling in 2026'), source = URL/publication, checked = YYYY-MM-DD. Entries missing any field are ignored and the part posts control. Only final part of a series renders. No generated facts."}
+]

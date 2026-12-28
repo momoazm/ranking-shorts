@@ -1,0 +1,24 @@
+{
+  "champion_id": "champion-2026-12-27",
+  "champion_features": ["hook-ab-parity", "verdict-lower-third", "arguable-prompt", "pacing-4day-3h", "dedupe-ambiguous-adopt"],
+  "account": "@itsmomoclips",
+  "features": [
+    {"feature_id": "st_send_caption", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
+    {"feature_id": "st_reaction_open", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
+    {"feature_id": "st_scoreboard", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
+    {"feature_id": "st_arabic_verdict", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
+    {"feature_id": "st_over_under", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
+    {"feature_id": "st_short_cut", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
+    {"feature_id": "st_outcome_card", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null}
+  ],
+  "calendar": {
+    "2026-12-29": "st_send_caption",
+    "2026-12-30": "st_reaction_open",
+    "2026-12-31": "st_scoreboard",
+    "2027-01-01": "st_arabic_verdict",
+    "2027-01-02": "st_over_under",
+    "2027-01-03": "st_short_cut",
+    "2027-01-04": "st_outcome_card"
+  },
+  "note": "Mirror of tools/daily_tests.py CALENDAR/FEATURES (code is authoritative for batch 1; Sunday weekly job owns later calendars). Dates are Africa/Cairo. TTS is not a candidate: AI-label route via Buffer unverified."
+}

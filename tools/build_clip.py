@@ -289,7 +289,12 @@ def _caption_events(words, total, colors, per_screen=3):
 
 def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
                       cta_text="", theme=None, layout="crop",
-                      verdict_text="", verdict_dur=5.0):
+                      verdict_text="", verdict_dur=5.0,
+                      scoreboard_cells=None, stamp_text="", outcome_text="",
+                      arabic_banner="", rewind_label="", rewind_at=0.0):
+    # Daily-test overlays (2026-12-28): scoreboard strip (Day 3), over/under
+    # stamp (Day 5), outcome card (Day 7), Arabic banner (Day 4, only when
+    # the caller verified an Arabic-shaping font), rewind tag (Day 2).
     """Competitor-format overlay: persistent multi-color hook banner + burned word captions.
 
     Evidence (top Shark Tank / MrBeast clip Shorts): full-bleed crop, a 2-3 line ALL-CAPS
@@ -329,7 +334,22 @@ def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
         f"&H50000000,0,0,0,0,100,100,0,0,1,9,3,2,60,60,{430 if layout == 'bands' else 250},1\n"
         # Verdict/deal-math lower-third (final ~5s): above the CTA, below word caps.
         f"Style: Verdict,{KINETIC_FONT},52,{colors['white']},{colors['gold']},"
-        f"&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,8,2,2,60,60,{560 if layout == 'bands' else 380},1\n\n"
+        f"&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,8,2,2,60,60,{560 if layout == 'bands' else 380},1\n"
+        # Scoreboard strip: below word captions, above verdict/CTA.
+        f"Style: Scoreboard,{KINETIC_FONT},54,{colors['gold']},{colors['gold']},"
+        f"&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,7,2,2,50,50,{640 if layout == 'bands' else 470},1\n"
+        # Over/under stamp: top-right corner bug (pops in at ~3s, stays).
+        f"Style: Stamp,{KINETIC_FONT},72,{colors['red']},{colors['red']},"
+        f"&H00000000,&H50000000,0,0,0,0,100,100,0,0,1,9,3,9,60,60,140,1\n"
+        # Outcome card: final seconds, where the verdict lower-third sits
+        # (caller suppresses verdict_text when an outcome card renders).
+        f"Style: Outcome,{KINETIC_FONT},54,{colors['white']},{colors['gold']},"
+        f"&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,8,2,2,60,60,{560 if layout == 'bands' else 400},1\n"
+        # Arabic banner / rewind tag: top area under the hook banner.
+        f"Style: ArabicBanner,{KINETIC_FONT},64,{colors['gold']},{colors['gold']},"
+        f"&H00000000,&H50000000,0,0,0,0,100,100,0,0,1,9,3,8,60,60,90,1\n"
+        f"Style: Rewind,{KINETIC_FONT},56,{colors['teal']},{colors['teal']},"
+        f"&H00000000,&H50000000,0,0,0,0,100,100,0,0,1,9,3,8,60,60,520,1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -355,6 +375,33 @@ def build_kinetic_ass(title, handle, total, out_path, words=None, cta_dur=0.0,
             f"Dialogue: 4,{_ass_time(start)},{_ass_time(total)},CTA,,0,0,0,,"
             "{\\fad(150,0)\\fscx120\\fscy120\\t(0,250,\\fscx100\\fscy100)}"
             + esc(cta_text.upper())[:26])
+    # --- daily-test overlays (all optional; absent = shipped render) ---
+    if arabic_banner:
+        events.append(
+            f"Dialogue: 5,{_ass_time(0)},{_ass_time(total)},ArabicBanner,,0,0,0,,"
+            "{\\fad(150,0)}" + esc(arabic_banner)[:48])
+    if rewind_label and total > rewind_at + 0.5:
+        events.append(
+            f"Dialogue: 5,{_ass_time(rewind_at)},{_ass_time(min(total, rewind_at + 2.0))},"
+            "Rewind,,0,0,0,,{\\fad(120,120)}" + esc(rewind_label.upper())[:32])
+    cells = [(float(f), str(t)) for f, t in (scoreboard_cells or []) if str(t).strip()]
+    for i, (frac, text) in enumerate(cells):
+        start = max(0.0, min(total, frac * total))
+        end = cells[i + 1][0] * total if i + 1 < len(cells) else total
+        if end > start:
+            events.append(
+                f"Dialogue: 3,{_ass_time(start)},{_ass_time(end)},Scoreboard,,0,0,0,,"
+                "{\\fad(120,0)}" + esc(text.upper())[:72])
+    if stamp_text and total > 4:
+        stamp = esc(stamp_text.upper())[:64].replace(" - ", "\\N")
+        events.append(
+            f"Dialogue: 5,{_ass_time(3.0)},{_ass_time(total)},Stamp,,0,0,0,,"
+            "{\\fad(100,0)\\frz-8\\fscx160\\fscy160\\t(0,220,\\fscx100\\fscy100)}" + stamp)
+    if outcome_text:
+        start = max(0.0, total - 4.0)
+        events.append(
+            f"Dialogue: 3,{_ass_time(start)},{_ass_time(total)},Outcome,,0,0,0,,"
+            "{\\fad(150,0)}" + esc(outcome_text.upper())[:96])
     with open(out_path, "w", encoding="utf-8") as handle_:
         handle_.write(head + "\n".join(events) + "\n")
 
@@ -419,6 +466,20 @@ def normalize_bands(src, offset, dur, out):
                 "-crf", "18", "-c:a", "aac", "-b:a", "160k", out])
 
 
+def concat_parts(parts, out):
+    """Concat normalized segments (same 1080x1920/aac params) with re-encode.
+    Used by reaction-open (tail prepended) and short-cut (keep-segments)."""
+    inputs, labels = [], ""
+    for i, part in enumerate(parts):
+        inputs += ["-i", os.path.abspath(part)]
+        labels += f"[{i}:v][{i}:a]"
+    run_ffmpeg([*inputs, "-filter_complex",
+                f"{labels}concat=n={len(parts)}:v=1:a=1[v][a]",
+                "-map", "[v]", "-map", "[a]", "-r", "30",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                "-c:a", "aac", "-b:a", "160k", out])
+
+
 def voiceover_filter(vo_index, delay_sec, base_label="0:a"):
     """ffmpeg chain: delay the TTS verdict to the final seconds, duck the
     original audio under it (sidechain), mix. Returns chain ending in [a]."""
@@ -479,6 +540,22 @@ def main():
     ap.add_argument("--verdict-text", default="",
                     help="Verdict/deal-math lower-third over the final --verdict-dur seconds.")
     ap.add_argument("--verdict-dur", type=float, default=5.0)
+    # Daily-test render hooks (2026-12-28; all default off = shipped render).
+    ap.add_argument("--scoreboard-cells", default="",
+                    help="JSON [[fraction, text], ...] persistent scoreboard (Day 3).")
+    ap.add_argument("--stamp-text", default="",
+                    help="Over/under stamp, pops in at 3s (Day 5).")
+    ap.add_argument("--outcome-text", default="",
+                    help="Outcome card over the final 4s (Day 7).")
+    ap.add_argument("--arabic-banner", default="",
+                    help="Arabic verdict banner (Day 4; caller gates on font QA).")
+    ap.add_argument("--reaction-open-sec", type=float, default=0.0,
+                    help="Prepend this many seconds from --reaction-tail-start (Day 2).")
+    ap.add_argument("--reaction-tail-start", type=float, default=-1.0,
+                    help="Absolute source second the reaction opener is cut from.")
+    ap.add_argument("--keep-segments", default="",
+                    help="JSON [[start,end],...] relative to --start; silence-trimmed "
+                         "short cut (Day 6). Caption words are remapped.")
     ap.add_argument("--voiceover-file", default="",
                     help="Optional TTS verdict mp3, duck-mixed in at --voiceover-at.")
     ap.add_argument("--voiceover-at", type=float, default=0.0,
@@ -574,13 +651,51 @@ def main():
 
     # 2) fit/crop to 9:16, keep original audio (or silence if the clip is quiet).
     body = str(tmpdir / "body.mp4")
-    try:
+
+    def _normalize(offset, dur, out):
         if args.fit in ("bands", "wide"):
-            normalize_bands(src, start, seg, body)
+            normalize_bands(src, offset, dur, out)
         elif args.fit == "crop":
-            normalize_crop(src, start, seg, body)
+            normalize_crop(src, offset, dur, out)
         else:
-            brv.normalize(src, start, seg, body)
+            brv.normalize(src, offset, dur, out)
+
+    keep_segments = []
+    if args.keep_segments:
+        try:
+            keep_segments = [[float(a), float(b)] for a, b in
+                             json.loads(args.keep_segments) if float(b) > float(a)]
+        except (ValueError, TypeError, json.JSONDecodeError):
+            keep_segments = []
+            print("::warning::bad --keep-segments; rendering full part", file=sys.stderr)
+    try:
+        if keep_segments:
+            seg_files = []
+            for i, (ks, ke) in enumerate(keep_segments):
+                seg_out = str(tmpdir / f"keep_{i}.mp4")
+                _normalize(start + ks, ke - ks, seg_out)
+                seg_files.append(seg_out)
+            concat_parts(seg_files, body)
+            seg = sum(ke - ks for ks, ke in keep_segments)
+            if caption_words:
+                import daily_tests
+                caption_words = daily_tests.remap_words(caption_words, keep_segments)
+        else:
+            _normalize(start, seg, body)
+        if args.reaction_open_sec > 0 and args.reaction_tail_start >= 0 and not keep_segments:
+            # Day 2: harshest-reaction cold open. Tail segment first, then the
+            # part through; caption words shift by the opener length. Caller
+            # already shortened --max-secs so opener+body stays <60s.
+            tail = str(tmpdir / "reaction_tail.mp4")
+            _normalize(args.reaction_tail_start, args.reaction_open_sec, tail)
+            joined = str(tmpdir / "body_reaction.mp4")
+            concat_parts([tail, body], joined)
+            body = joined
+            seg = seg + args.reaction_open_sec
+            if caption_words:
+                caption_words = [{**w, "start": float(w.get("start") or 0) + args.reaction_open_sec,
+                                  "end": float(w.get("end") or 0) + args.reaction_open_sec}
+                                 for w in caption_words if isinstance(w, dict)]
     except Exception as e:
         fail(f"normalize failed: {e}", src=src)
         return
@@ -600,7 +715,15 @@ def main():
                           cta_text=args.cta_text, theme=theme,
                           layout="bands" if args.fit in ("bands", "wide") else "crop",
                           verdict_text=args.verdict_text,
-                          verdict_dur=args.verdict_dur)
+                          verdict_dur=args.verdict_dur,
+                          scoreboard_cells=(json.loads(args.scoreboard_cells)
+                                            if args.scoreboard_cells else None),
+                          stamp_text=args.stamp_text,
+                          outcome_text=args.outcome_text,
+                          arabic_banner=args.arabic_banner,
+                          rewind_label=("REWIND: THE PITCH"
+                                        if args.reaction_open_sec > 0 else ""),
+                          rewind_at=args.reaction_open_sec)
     else:
         build_overlay_ass(args.title, args.handle, body_dur, str(tmpdir / ass_name),
                           args.cta_dur if args.cta else 0.0, args.cta_text, theme=theme,
@@ -659,7 +782,7 @@ def main():
         cmd += ["-vf", vf, "-map", "0:v", *amap]
     # `-t` must be THIS slice's length, not the requested max: on the tail part of a chop
     # (start>0, remainder < max_secs) the requested max would otherwise be wrong by seconds.
-    cmd += ["-t", f"{seg:.3f}", "-r", "30",
+    cmd += ["-t", f"{body_dur:.3f}", "-r", "30",  # body_dur: reaction/short-cut aware
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", os.path.abspath(out_path)]
     try:
@@ -688,6 +811,12 @@ def main():
         "width": OUT_W, "height": OUT_H,
         "music": os.path.basename(music) if (music and os.path.isfile(music)) else None,
         "verdict_text": args.verdict_text or None,
+        "daily_overlays": {"scoreboard": bool(args.scoreboard_cells),
+                           "stamp": args.stamp_text or None,
+                           "outcome": args.outcome_text or None,
+                           "arabic_banner": bool(args.arabic_banner),
+                           "reaction_open_sec": args.reaction_open_sec or None,
+                           "keep_segments": keep_segments or None},
         "voiceover": os.path.basename(voiceover) if voiceover else None,
         "badge": args.badge if args.style == "classic" else None,
     })

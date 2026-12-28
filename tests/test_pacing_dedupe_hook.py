@@ -123,7 +123,14 @@ class HookSelectionTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("RANKING_TTS_VERDICT", None)
             self.assertFalse(rank_autopost.tts_verdict_enabled())
+        # AI-label gate (2026-12-28): TTS flag alone no longer enables --
+        # realistic AI voiceover needs Instagram's AI label and the
+        # Buffer/API label route is unverified.
         with mock.patch.dict(os.environ, {"RANKING_TTS_VERDICT": "1"}):
+            os.environ.pop("RANKING_TTS_AI_LABEL_VERIFIED", None)
+            self.assertFalse(rank_autopost.tts_verdict_enabled())
+        with mock.patch.dict(os.environ, {"RANKING_TTS_VERDICT": "1",
+                                          "RANKING_TTS_AI_LABEL_VERIFIED": "1"}):
             self.assertTrue(rank_autopost.tts_verdict_enabled())
 
 
