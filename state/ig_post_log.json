@@ -9388,6 +9388,31 @@
         "caption_words": 184,
         "part": "7/12"
       }
+    },
+    {
+      "post_id": "6b32247971989f398809c39b",
+      "posted_at": "2026-12-28T08:58:31.298252+00:00",
+      "style": "sharktank-part8",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 59.025,
+        "style": "kinetic",
+        "layout": "bands",
+        "layout_reason": "ab-cohort-1in5",
+        "caption_words": 203,
+        "hook_variant": "control_b",
+        "banner_hook": "ONLY 50 UNITS SOLD",
+        "verdict_text": "VERDICT TIME: DEAL OR NO DEAL?",
+        "tts_verdict": false,
+        "part_id": "v5X7y35A25c#8",
+        "video_id": "v5X7y35A25c",
+        "part": "8/12"
+      }
     }
   ]
 }
