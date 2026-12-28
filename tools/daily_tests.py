@@ -72,7 +72,8 @@ CALENDAR = {
     "2026-12-29": "st_send_caption",
     "2026-12-30": "st_reaction_open",
     "2026-12-31": "st_scoreboard",
-    "2027-01-01": "st_arabic_verdict",
+    # 2027-01-01: st_arabic_verdict cancelled 2026-12-28 (English only);
+    # champion/control day, no Arabic captions on any account.
     "2027-01-02": "st_over_under",
     "2027-01-03": "st_short_cut",
     "2027-01-04": "st_outcome_card",
@@ -139,7 +140,13 @@ def resolve_treatment(env, now_epoch, slot_index, source_id="", part_key="",
 
     feature = override or calendar_feature
     kill_switch = None
-    if master_off:
+    if feature == "st_arabic_verdict":
+        # English-only rule (2026-12-28): Arabic verdict never renders,
+        # even via DAILY_TESTS_FEATURE override.
+        kill_switch = "english_only_no_arabic"
+    if kill_switch:
+        pass
+    elif master_off:
         kill_switch = "DAILY_TESTS_ENABLED"
     elif feature and feature in disabled:
         kill_switch = "DAILY_TESTS_DISABLED"
