@@ -1,14 +1,7 @@
 {
-  "run_index": 220,
+  "run_index": 221,
   "winner": null,
   "runs": [
-    {
-      "index": 201,
-      "requested": "standalone",
-      "selected": "standalone",
-      "status": "uploaded",
-      "counted": true
-    },
     {
       "index": 202,
       "requested": "standalone",
@@ -260,17 +253,13 @@
       "selected": "standalone",
       "status": "uploaded",
       "counted": true
-    }
-  ],
-  "last_comparison": {
-    "at": "2026-12-28T20:02:55.147491+00:00",
-    "samples": {
-      "standalone": 471,
-      "ranking": 20
     },
-    "winner": null,
-    "reason": "no clear winner: standalone views -2%, engagement -25%, watch completion -11%",
-    "pending": 27,
-    "errors": 1
-  }
+    {
+      "index": 220,
+      "requested": "standalone",
+      "selected": "standalone",
+      "status": "uploaded",
+      "counted": true
+    }
+  ]
 }
