@@ -1,13 +1,7 @@
 {
-  "run_index": 219,
+  "run_index": 220,
   "winner": null,
   "runs": [
-    {
-      "index": 201,
-      "requested": "standalone",
-      "selected": "standalone",
-      "status": "delivery_failed"
-    },
     {
       "index": 201,
       "requested": "standalone",
@@ -255,6 +249,13 @@
     },
     {
       "index": 218,
+      "requested": "standalone",
+      "selected": "standalone",
+      "status": "uploaded",
+      "counted": true
+    },
+    {
+      "index": 219,
       "requested": "standalone",
       "selected": "standalone",
       "status": "uploaded",
