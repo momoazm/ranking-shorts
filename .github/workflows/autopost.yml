@@ -280,6 +280,17 @@ jobs:
           # A scheduled slot with no unposted pitch-show parts is a clean no-post, not a red run.
           # No-upload verification has the same diagnostic contract; real publishing runs
           # still fail loudly on source/configuration errors.
+          SHARKTANK_DAILY_MAX: ${{ vars.SHARKTANK_DAILY_MAX || '4' }}
+          SHARKTANK_MIN_GAP_SEC: ${{ vars.SHARKTANK_MIN_GAP_SEC || '10800' }}
+          RANKING_HOOK_AB: ${{ vars.RANKING_HOOK_AB || 'on' }}
+          RANKING_LAYOUT_MODE: ${{ vars.RANKING_LAYOUT_MODE || 'auto' }}
+          RANKING_TTS_VERDICT: ${{ vars.RANKING_TTS_VERDICT || '0' }}
+          RANKING_TTS_AI_LABEL_VERIFIED: ${{ vars.RANKING_TTS_AI_LABEL_VERIFIED || '0' }}
+          DAILY_TESTS_ENABLED: ${{ vars.DAILY_TESTS_ENABLED || '1' }}
+          DAILY_TESTS_FEATURE: ${{ vars.DAILY_TESTS_FEATURE || '' }}
+          DAILY_TESTS_DISABLED: ${{ vars.DAILY_TESTS_DISABLED || '' }}
+          DAILY_TESTS_ARM_PCT: ${{ vars.DAILY_TESTS_ARM_PCT || '' }}
+          RANKING_ARABIC_FONT_VERIFIED: ${{ vars.RANKING_ARABIC_FONT_VERIFIED || '0' }}
           NO_SOURCE_OK: ${{ (github.event_name == 'schedule' || inputs.no_upload == true) && '1' || '0' }}
           IN_NO_UPLOAD: ${{ inputs.no_upload }}
           IN_FORMAT: ${{ inputs.format || 'auto' }}
@@ -405,6 +416,9 @@ jobs:
           fi
           if [ -f state/ig_post_log.json ]; then
             git add -f state/ig_post_log.json
+          fi
+          if [ -f state/experiment_ledger.jsonl ]; then
+            git add -f state/experiment_ledger.jsonl
           fi
           # Drought streak (R1): restored by the state cache above, committed here too so a
           # fresh checkout keeps the consecutive no_source counter across runs.
