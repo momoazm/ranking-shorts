@@ -9551,6 +9551,52 @@
         "video_id": "v5X7y35A25c",
         "part": "11/12"
       }
+    },
+    {
+      "post_id": "6b33fa89ee76f8b08e149fef",
+      "posted_at": "2026-12-29T18:29:11.056940+00:00",
+      "style": "sharktank-part12",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 58.561,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 109,
+        "hook_variant": "control_b",
+        "banner_hook": "DEAL WITH MARK & EMMA",
+        "verdict_text": "VERDICT TIME: DEAL OR NO DEAL?",
+        "tts_verdict": false,
+        "caption_prompt": "Deal or no deal - and why?",
+        "daily_test": "st_send_caption",
+        "daily_test_arm": "champion",
+        "daily_feature_applied": false,
+        "daily_feature_skipped": null,
+        "treatment": {
+          "experiment_id": "2026-W53-itsmomoclips-st_send_caption",
+          "feature_id": "st_send_caption",
+          "feature_rendered": null,
+          "feature_version": 1,
+          "arm": "champion",
+          "champion_id": "champion-2026-12-27",
+          "experiment_date": "2026-12-29",
+          "week_id": "2026-W53",
+          "weekday": "tue",
+          "slot_index": 1,
+          "assignment": "slot-pattern",
+          "bucket": 57,
+          "kill_switch": null,
+          "control_missing": false
+        },
+        "part_id": "v5X7y35A25c#12",
+        "video_id": "v5X7y35A25c",
+        "part": "12/12"
+      }
     }
   ]
 }
