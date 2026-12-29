@@ -1,45 +1,46 @@
-# ranking shorts
+# ranking-shorts
 
-**One-liner:** Faceless vertical YouTube Shorts pipeline — "ranking" / Top-N list videos (the core
-MOMO content engine). A character-dialogue format also exists in the tooling as an option.
+An automated pipeline that produces faceless vertical "ranking" videos — Top-N / #5→#1 countdown Shorts and Reels — end to end: sourcing, screening, ranking, rendering, captions and publishing, with no manual editing step.
 
-- **Status:** Active (primary focus)
-- **momoclips (2026-08-08):** the #5->#1 countdown (`rank_autopost.py`) is the only active
-  publisher for the verified destinations and is locked to streamer/creator clips. The World Cup
-  single-clip/LIVE workflows remain as retired history with schedules removed and jobs hard-skipped;
-  they cannot post to the ranking account.
-- **Sourcing (2026-07-08):** priority tiers = the GAME itself > other events; **TOD-by-beIN**
-  (`@tod_bybein`) is the preferred FIFA source with a TOD-only bottom-branding crop; `popular`
-  broadened to trending off-pitch moments. All 3 workflows now run the BgUtils **PO-token
-  provider** so cloud YouTube sourcing beats the datacenter bot-wall (verified: built a clip, no
-  bot-wall).
-- **iShowSpeed BLOCKED again (2026-07-12):** Moemen's call — no iShowSpeed content anywhere on
-  momoclips. `speed_watch.yml` is manually **disabled** (not deleted — `gh workflow enable
-  speed_watch.yml` to bring it back). `find_worldcup_clips.py`'s `speed` category is removed
-  entirely, and `_common.py` now hard-blocks his name/handle in both the title and channel
-  screens (`title_ok`/`channel_ok`) as a deterministic backstop behind the existing LLM
-  relevance screen. Reverses the 2026-07-08 un-block and retires the 2026-07-09
-  `watch_speed.py` parallel-watcher feature described below.
-- **Duplicate-goal fix (2026-07-12):** ESPN's live feed can report the same goal with a
-  slightly different `clock.value` between polls, minting a second internal key and causing
-  `watch_worldcup.py` to post the same goal twice (caught: Mac Allister's goal double-posted to
-  YouTube+Instagram). Now deduped by scorer+minute within a match, not just the raw key.
-- **News/analysis filtering tightened (2026-07-12):** more talk-show markers (recap, roundup,
-  breakdown, post-match show) added to the deterministic title screen, and the LLM relevance
-  screen (`clip_autopost.screen_candidates`, already excludes news/analysis/iShowSpeed) is now
-  also applied inside `watch_worldcup.py`'s goal hunts, star recaps, and TOD-highlights hunt —
-  previously only the `clip_autopost.py` polling path used it.
-- ~~**iShowSpeed watcher (2026-07-09):**~~ *(retired 2026-07-12, see above)* a `watch_speed.py`
-  + `speed_watch.yml` ran IN PARALLEL with the goal-clip watcher: while Speed was live on a WC
-  match it recorded his stream in chunks and auto-posted a clip of every big moment (goal /
-  penalty / celebration / chant / creator collab) to Instagram. Detection = ESPN goals +
-  audio-energy peaks + a Groq→Gemini vision label. All Speed capture was removed from
-  `watch_worldcup.py` to avoid double-posting. Built via the `/new-watcher` skill's pattern.
-- **Weekly IG style experiment (2026-07-12):** whichever of `clip_autopost.py` /
-  `watch_worldcup.py` / `watch_speed.py` lands the FIRST successful @itsmomoclips Instagram post in
-  a new ISO week tries a rotated follow-CTA variant (`tools/pick_weekly_style.py`); a new Monday
-  cron (`style_experiment.yml` → `tools/check_style_experiment.py`) compares it to recent posts
-  via Zernio analytics and WhatsApps Moemen (CallMeBot) if it clearly won. Notification only —
-  never auto-changes the default CTA.
-- **Rules / how-to:** [ranking-shorts.md](ranking-shorts.md)
-- **Key dates:** Tied to the #1 priority — make these videos viral. Reduced availability ~2026-07-07.
+## How it works
+
+1. **Source** — candidate clips are found and downloaded with `yt-dlp` (`tools/find_ranking_clips.py`, `tools/fetch_source.py`), with deduplication against a used-clip history so nothing posts twice.
+2. **Screen** — titles/channels pass deterministic blocklists plus an LLM relevance screen (`tools/_common.py`, `tools/_llm.py`); news/analysis and off-topic content is filtered out before anything is rendered.
+3. **Rank** — clips are scored and ordered into a countdown (`tools/rank_clips.py`, `tools/rank_topic.py`), with a generated playbook/script for the voiceover and on-screen text.
+4. **Render** — vertical 9:16 assembly with `ffmpeg`: reframing/crop, character overlays, ranking graphics, thumbnails and branded intros (`tools/build_ranking_video.py`, `tools/assemble_video.py`).
+5. **Captions & audio** — speech is transcribed locally with faster-whisper and aligned into burned-in captions (`tools/transcribe_segment.py`, `tools/align_captions.py`, `tools/build_captions.py`); voiceover uses free Edge-TTS.
+6. **Publish** — scheduled GitHub Actions workflows upload the finished videos and record state/ledgers back to the repo, so every run is auditable (`tools/rank_autopost.py`, `tools/upload_instagram.py`).
+
+AI calls go through a free-tier fallback chain (Groq → Cerebras → Gemini → Mistral → OpenRouter), so the pipeline keeps running when any single provider rate-limits — the same pattern extracted into [free-llm-router](https://github.com/momoazm/free-llm-router).
+
+## Tech stack
+
+Python, `ffmpeg`, `yt-dlp`, faster-whisper, Edge-TTS, Playwright (thumbnails/reports), GitHub Actions for scheduling. Dependencies are pinned in [`requirements.txt`](requirements.txt).
+
+## Running it
+
+The pipeline is designed to run unattended in GitHub Actions; all credentials are provided as Actions secrets and reconstructed at runtime — no keys or tokens are committed (see `.gitignore`). Locally:
+
+```bash
+git clone https://github.com/momoazm/ranking-shorts.git
+cd ranking-shorts
+pip install -r requirements.txt
+python tools/daily_tests.py   # offline sanity checks
+```
+
+Operational rules and format notes live in [`ranking-shorts.md`](ranking-shorts.md).
+
+## Project structure
+
+```
+tools/         Pipeline stages: sourcing, screening, ranking, render, upload
+config/        Channel and format configuration
+assets/        Backgrounds, characters and brand assets
+state/         Run ledgers and used-clip history (committed by CI)
+tests/         Offline tests for pipeline helpers
+.github/       Scheduled publishing workflows
+```
+
+## Status
+
+Active — this is the core MOMO short-form content engine, running on a daily schedule. Companion pipeline: [clipping-auto](https://github.com/momoazm/clipping-auto).
