@@ -102,7 +102,7 @@ jobs:
       - name: Trust git over the state cache for committed ledgers
         run: |
           for f in state/used_clips.json state/sharktank_inprogress.json \
-                   state/sharktank_attempts.json state/sharktank_daily.json; do
+                   state/sharktank_attempts.json state/sharktank_daily.json state/content_claims.json; do
             if git cat-file -e "HEAD:$f" 2>/dev/null; then
               mkdir -p "$(dirname "$f")"
               git show "HEAD:$f" > "$f"
@@ -280,7 +280,11 @@ jobs:
           # A scheduled slot with no unposted pitch-show parts is a clean no-post, not a red run.
           # No-upload verification has the same diagnostic contract; real publishing runs
           # still fail loudly on source/configuration errors.
-          SHARKTANK_DAILY_MAX: ${{ vars.SHARKTANK_DAILY_MAX || '4' }}
+          SHARKTANK_DAILY_MAX: ${{ vars.SHARKTANK_DAILY_MAX || '6' }}
+          RANKING_CONTENT_TYPES: ${{ vars.RANKING_CONTENT_TYPES || 'on' }}
+          RANKING_PODCAST_MONEY: ${{ vars.RANKING_PODCAST_MONEY || 'on' }}
+          RANKING_CONTENT_TYPE_OVERRIDE: ${{ vars.RANKING_CONTENT_TYPE_OVERRIDE || '' }}
+          RANKING_ACTIVE_GENRES: ${{ vars.RANKING_ACTIVE_GENRES || '' }}
           SHARKTANK_MIN_GAP_SEC: ${{ vars.SHARKTANK_MIN_GAP_SEC || '10800' }}
           RANKING_HOOK_AB: ${{ vars.RANKING_HOOK_AB || 'on' }}
           RANKING_LAYOUT_MODE: ${{ vars.RANKING_LAYOUT_MODE || 'auto' }}
@@ -430,7 +434,7 @@ jobs:
           # always(), so a partially failed batch still lands its successful parts -- is what
           # makes git authoritative over the success-gated Actions cache.
           for f in state/used_clips.json state/sharktank_inprogress.json \
-                   state/sharktank_attempts.json state/sharktank_daily.json; do
+                   state/sharktank_attempts.json state/sharktank_daily.json state/content_claims.json; do
             if [ -f "$f" ]; then git add -f "$f"; fi
           done
           if ! git diff --staged --quiet; then
