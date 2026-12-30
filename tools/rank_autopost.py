@@ -27,6 +27,7 @@ from pathlib import Path
 
 from _common import emit, load_env, log_ig_post
 
+import content_types
 import daily_tests
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -385,10 +386,12 @@ def record_post_time():
 def sharktank_daily_max():
     """Max parts per rolling 24h (2026-12-27 pacing: 30 posts/2.4d, 11/30 zero-view).
 
-    Default 4/day; SHARKTANK_DAILY_MAX overrides (set 15 to restore the old cap,
-    which was IG-headroom-based, not growth-based). Reversible config, no code edit.
+    Default 6/day (2026-12-30 rule: 3 genres x 2 posts/day; the workflow
+    cron already has 6 slots and the >=3h gap below is unchanged, so posts
+    stay spaced). SHARKTANK_DAILY_MAX=4 reverts to the 2026-12-27 pacing
+    instantly if zero-view rate climbs. Reversible config, no code edit.
     """
-    return max(1, _env_int("SHARKTANK_DAILY_MAX", 4))
+    return max(1, _env_int("SHARKTANK_DAILY_MAX", 6))
 
 
 def sharktank_min_gap_sec():
@@ -586,6 +589,15 @@ def append_experiment_ledger(record, delivery_status, buffer_post_id=None):
                 "layout_reason": record.get("layout_reason"),
                 "hook_variant": record.get("hook_variant"),
                 "overlay_lang": record.get("overlay_lang"),
+                # 3-genre rotation tagging (2026-12-30): content_type is
+                # the type that ACTUALLY rendered; intended_type +
+                # fallback_reason keep fallback slots out of a genre's
+                # mature sample for the daily replacement decision.
+                "content_type": (record.get("tag") or {}).get("content_type"),
+                "intended_type": (record.get("tag") or {}).get("intended_type"),
+                "variant": (record.get("tag") or {}).get("variant"),
+                "fallback_reason": (record.get("tag") or {}).get("fallback_reason"),
+                "claim_key": (record.get("tag") or {}).get("claim_key"),
                 "cliffhanger_assigned": None,
                 "cliffhanger_applied": None,
                 "caption_prompt_id": None,
@@ -598,6 +610,9 @@ def append_experiment_ledger(record, delivery_status, buffer_post_id=None):
                 "banner_hook": record.get("banner_hook"),
                 "verdict_text": record.get("verdict_text"),
                 "caption_prompt": record.get("caption_prompt"),
+                "content_type": (record.get("tag") or {}).get("content_type"),
+                "intended_type": (record.get("tag") or {}).get("intended_type"),
+                "variant": (record.get("tag") or {}).get("variant"),
                 "daily_feature": record.get("daily_feature"),
                 "daily_feature_applied": record.get("daily_feature_applied"),
                 "daily_feature_skipped": record.get("daily_feature_skipped"),
@@ -876,7 +891,8 @@ def choose_layout(entry):
     return "crop", "default-crop"
 
 
-def _publish_one_part(part, src, args, platforms, required_platforms, build_timeout=600):
+def _publish_one_part(part, src, args, platforms, required_platforms, build_timeout=600,
+                      tag=None):
     """Transcribe -> title -> build -> prepare -> captions -> publish ONE part.
 
     Never raises: every failure returns a record so the batch can move on to the next part.
@@ -888,7 +904,9 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
     start = float(part.get("start") or 0.0)
     duration = min(float(part.get("duration") or 58.0), 59.0)
     source_title = (part.get("source_title") or part.get("title") or "Shark Tank").strip()
-    record = {"id": part_id, "video_id": part.get("video_id"),
+    tag = tag or content_types.tag_block(
+        content_types.SHARK_VERDICT, content_types.SHARK_VERDICT)
+    record = {"id": part_id, "video_id": part.get("video_id"), "tag": tag,
               "part_index": part.get("part_index"), "part_total": part.get("part_total"),
               "title": source_title}
 
@@ -1120,6 +1138,11 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
         privacy=args.privacy, tiktok_privacy=args.tiktok_privacy,
         log_style=f"sharktank-part{part.get('part_index')}",
         log_context={"format": "standalone", "content_policy": "sharktank-only",
+                     "content_type": tag.get("content_type"),
+                     "intended_type": tag.get("intended_type"),
+                     "variant": tag.get("variant"),
+                     "fallback_reason": tag.get("fallback_reason"),
+                     "claim_key": tag.get("claim_key"),
                      "title_signal_score": part.get("signal_score"),
                      "duration_sec": (media.get("contract") or {}).get("duration_sec"),
                      "style": "kinetic", "layout": build.get("layout") or layout_fit,
@@ -1148,6 +1171,7 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
             "title_provider": title_data.get("provider") or "source",
             "style": build.get("style"), "fit": build.get("fit"),
             "layout": build.get("layout") or layout_fit, "layout_reason": layout_reason,
+            "tag": {**tag, "layout": build.get("layout") or layout_fit},
             "caption_word_count": build.get("caption_word_count"),
             "treatment": treatment, "daily_test": daily_feature,
             "daily_test_arm": treatment.get("arm"),
@@ -1167,6 +1191,126 @@ def _is_account_level_failure(detail):
         "ig_access_token/ig_user_id not configured", "access token",
         "session has expired", "does not have permission", "publishing quota",
         "publishing limit", "code=190", "code=10", "code=200", "subcode=2207042"))
+
+
+def _publish_podcast_one(candidate, claim_key, intended, args, platforms,
+                         required_platforms, build_timeout=900):
+    """Render + publish ONE claimed PODCAST_MONEY segment.
+
+    The claim was already written by content_types.claim_next_podcast BEFORE
+    this is called (anti-duplicate before creating). Reuses the exact Shark
+    part machinery: fetch_source -> transcribe_segment (word captions) ->
+    build_clip kinetic/crop with verdict card (--verdict-text, final 5s) +
+    speaker stamp (--stamp-text) -> prepare_upload_media -> build_meta_for
+    -> deliver_media. English only (validated in content_types). Returns a
+    record with the same shape _publish_one_part returns, so the batch
+    publish/ambiguous/failure bookkeeping is shared. Never raises for
+    expected failures.
+    """
+    overlay = content_types.podcast_overlay(candidate)
+    tag = content_types.tag_block(intended, content_types.PODCAST_MONEY,
+                                  layout=overlay["layout"],
+                                  variant=overlay["variant"],
+                                  claim_key=claim_key)
+    start = float(candidate["start_sec"])
+    duration = float(candidate["duration_sec"])
+    record = {"id": candidate.get("id"), "video_id": candidate.get("video_id"),
+              "part_index": None, "part_total": None, "tag": tag,
+              "title": candidate.get("source_title"),
+              "treatment": daily_tests.resolve_treatment(
+                  os.environ, time.time(),
+                  daily_tests.slot_index_for(recent_post_times(24 * 7),
+                                             time.time()),
+                  source_id=candidate.get("video_id"),
+                  part_key=candidate.get("id"))}
+    scratch = ROOT / SHARKTANK_SCRATCH / f"podcast_{candidate.get('id')}"
+    scratch.mkdir(parents=True, exist_ok=True)
+    src_path = scratch / "source.mp4"
+    data, err = run_tool_safe("fetch_source.py", [
+        "--url", candidate.get("url") or "", "--out", _rel(src_path),
+        "--max-height", "720", "--download-deadline", "660",
+        "--download-attempt-timeout", "120"], timeout=900)
+    src = (data or {}).get("path") if not err else None
+    if not src:
+        return {**record, "status": "source_failed",
+                "error": str(err or "podcast source download failed")[:300]}
+    words_path = scratch / "words.json"
+    _w, words_err = run_tool_safe("transcribe_segment.py", [
+        "--source", str(src), "--start", f"{start:.3f}",
+        "--duration", f"{duration:.3f}", "--out", _rel(words_path)],
+        timeout=300)
+    words = None if words_err else _rel(words_path)
+    video_path = scratch / "part.mp4"
+    build_args = [
+        "--url", candidate.get("url") or "", "--source-file", str(src),
+        "--title", overlay["banner_hook"], "--start", f"{start:.3f}",
+        "--max-secs", f"{duration:.3f}", "--handle", "@itsmomoclips",
+        "--style", "kinetic", "--fit", overlay["layout"],
+        "--cta-text", overlay["cta_text"],
+        "--verdict-text", overlay["verdict_text"], "--verdict-dur", "5",
+        "--stamp-text", overlay["stamp_text"], "--out", _rel(video_path)]
+    build_args += (["--captions", "words", "--words", words] if words
+                   else ["--captions", "off"])
+    build, build_err = run_tool_safe("build_clip.py", build_args,
+                                     timeout=build_timeout)
+    if build_err:
+        return {**record, "status": "build_failed",
+                "error": str(build_err)[:300]}
+    media, media_err = run_tool_safe("prepare_upload_media.py", [
+        "--input", _rel(video_path), "--output", _rel(video_path)],
+        timeout=300)
+    if media_err or not (media or {}).get("contract", {}).get("valid"):
+        return {**record, "status": "media_invalid",
+                "error": str(media_err or "no valid media contract")[:300]}
+    description = (f"{candidate.get('source_title')}\n\n"
+                   f"Speaker: {candidate.get('speaker')}. "
+                   f"Source: {candidate.get('source_credit')} "
+                   f"{candidate.get('url') or ''}")
+    story_path = _rel(scratch / "story.json")
+    out_path = _rel(scratch / "captions.json")
+    meta, cap_err = build_meta_for(overlay["banner_hook"].title(), description,
+                                   overlay["hashtags"], story_path=story_path,
+                                   out_path=out_path,
+                                   core=overlay["caption_core"])
+    base_caption = (meta.get("instagram") or {}).get("caption") or description
+    if overlay["caption_prompt"] not in base_caption:
+        meta.setdefault("instagram", {})["caption"] = (
+            f"{base_caption}\n\n{overlay['caption_prompt']}")
+    delivery, published = deliver_media(
+        _rel(video_path), meta, overlay["banner_hook"].title(), platforms,
+        required_platforms, privacy=args.privacy,
+        tiktok_privacy=args.tiktok_privacy, log_style="podcast-money",
+        log_context={"format": "standalone", "content_policy": "podcast-money",
+                     "content_type": tag["content_type"],
+                     "intended_type": tag["intended_type"],
+                     "layout": build.get("layout") or overlay["layout"],
+                     "variant": tag["variant"], "claim_key": claim_key,
+                     "banner_hook": overlay["banner_hook"],
+                     "verdict_text": overlay["verdict_text"],
+                     "caption_prompt": overlay["caption_prompt"],
+                     "treatment": record["treatment"],
+                     "part_id": candidate.get("id"),
+                     "video_id": candidate.get("video_id")},
+        ig_poll_timeout=_env_int("SHARKTANK_IG_POLL_TIMEOUT", 900),
+        captions_meta=out_path)
+    failures = _required_failures(delivery, platforms, required_platforms)
+    status = ("published" if published and not failures
+              else "partial_upload" if published else "delivery_failed")
+    return {**record, "status": status,
+            "tag": {**tag, "layout": build.get("layout") or overlay["layout"]},
+            "banner_hook": overlay["banner_hook"],
+            "verdict_text": overlay["verdict_text"],
+            "caption_prompt": overlay["caption_prompt"],
+            "hook_variant": None, "overlay_lang": "en",
+            "daily_test": record["treatment"].get("feature_id"),
+            "daily_test_arm": record["treatment"].get("arm"),
+            "daily_feature_applied": False, "daily_feature_skipped": None,
+            "daily_detail": {}, "duration_sec": build.get("duration_sec"),
+            "layout": build.get("layout") or overlay["layout"],
+            "layout_reason": "podcast-speaker-crop",
+            "video": _rel(video_path), "delivery": delivery,
+            "required_delivery_failures": failures}
+
 
 
 def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
@@ -1229,6 +1373,76 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
         "post_gap_sec": float(args.part_gap_sec or 0.0), "batch_deadline_sec": deadline_sec,
         "delivery": {}, "elapsed_sec": 0.0,
     }
+    # --- 3-genre rotation (2026-12-30): 3 genres x 2/day = 6 slots ------
+    # One intended genre per publish slot, inside the SAME pacing budget
+    # (cap 6/day rolling 24h, >=3h gap; pacing_decision above already
+    # gated this run). PODCAST_MONEY with a claimed candidate publishes
+    # instead of a Shark part; anything unavailable falls back to the
+    # Shark anchor below, tagged intended_type + fallback_reason (never
+    # as the intended genre). BEAST_GUESS has no source pool in this repo
+    # yet and the podcast queue ships empty -> honest fallback today.
+    slot = daily_tests.slot_index_for(post_times, time.time())
+    intended = content_types.intended_type(os.environ, time.time(), slot)
+    fallback_reason = None
+    batch["intended_type"] = intended
+    batch["content_slot"] = slot
+    batch["active_genres"] = list(content_types.active_genres(os.environ))
+    if intended == content_types.PODCAST_MONEY and budget > 0:
+        candidate, claim_key, why = content_types.claim_next_podcast(
+            ROOT, os.environ, used_ids=used_ids)
+        if candidate:
+            # Claim already written BEFORE download/render. Publish, then
+            # the SAME bookkeeping as a Shark part; pacing (>=3h) means
+            # one publish per run either way.
+            try:
+                record = _publish_podcast_one(
+                    candidate, claim_key, intended, args, platforms,
+                    required_platforms,
+                    build_timeout=min(900, max(180, int(deadline - time.time()))))
+            except Exception as exc:
+                record = {"id": candidate.get("id"),
+                          "video_id": candidate.get("video_id"),
+                          "status": "error", "tag": content_types.tag_block(
+                              intended, content_types.PODCAST_MONEY,
+                              claim_key=claim_key),
+                          "error": f"{type(exc).__name__}: {exc}"[:300]}
+            batch["results"].append(record)
+            ig_diag = (((record.get("delivery") or {}).get("instagram") or {})
+                       .get("diagnostics") or {})
+            media_id = ((record.get("delivery") or {}).get("instagram")
+                        or {}).get("media_id")
+            if record.get("status") in {"published", "partial_upload"}:
+                record_used_ids([claim_key])
+                record_post_time()
+                content_types.mark_claim(ROOT, claim_key, "published",
+                                         buffer_post_id=media_id)
+                append_experiment_ledger(record, "published",
+                                         buffer_post_id=media_id)
+                batch.update({"published": 1, "status": "uploaded"})
+            elif ig_diag.get("ambiguous"):
+                record_used_ids([claim_key])
+                record_post_time()
+                content_types.mark_claim(ROOT, claim_key, "ambiguous_adopted",
+                                         buffer_post_id=ig_diag.get("post_id"))
+                record["status"] = "ambiguous_adopted"
+                append_experiment_ledger(record, "ambiguous_adopted",
+                                         buffer_post_id=ig_diag.get("post_id"))
+                batch.update({"published": 1, "status": "uploaded"})
+            else:
+                # Definitive failure: release the claim for a later retry.
+                content_types.mark_claim(ROOT, claim_key, "failed")
+                batch.update({"published": 0, "status": "delivery_failed",
+                              "podcast_error": record.get("error")})
+            batch["elapsed_sec"] = round(time.time() - started, 1)
+            _atomic_json(SHARKTANK_BATCH_RESULT, batch)
+            return batch
+        fallback_reason = why or "podcast_unavailable"
+    elif intended == content_types.BEAST_GUESS:
+        fallback_reason = "no_beast_source_in_ranking_shorts"
+    elif intended != content_types.SHARK_VERDICT:
+        fallback_reason = f"no_renderer_for_genre:{intended}"
+    batch["fallback_reason"] = fallback_reason
+
     if not plan:
         batch["status"] = ("daily_budget_exhausted" if pacing_reason == "daily_cap"
                            else "spacing_hold" if pacing_reason == "spacing"
@@ -1265,6 +1479,23 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
             batch["results"].append({"id": part_id, "video_id": video_id,
                                      "status": "skipped_deadline"})
             continue
+        # Claim BEFORE creating (download/render) for the anchor too:
+        # an overlapping segment already claimed/published is skipped,
+        # never re-created. Definitive failures below mark it "failed"
+        # (reclaimable); published/ambiguous are terminal.
+        _start = float(part.get("start") or 0.0)
+        _dur = min(float(part.get("duration") or 58.0), 59.0)
+        claim_key, claim_block = content_types.claim_segment(
+            ROOT, content_types.SHARK_VERDICT, video_id, _start, _start + _dur,
+            used_ids=load_used_ids())
+        if not claim_key:
+            batch["results"].append({"id": part_id, "video_id": video_id,
+                                     "status": "skipped_claim",
+                                     "claim_block": claim_block})
+            continue
+        part_tag = content_types.tag_block(
+            intended, content_types.SHARK_VERDICT,
+            fallback_reason=fallback_reason, claim_key=claim_key)
         gap = float(args.part_gap_sec or 0.0)
         if published_count and gap > 0 and time.time() + gap + 120 <= deadline:
             time.sleep(gap)
@@ -1280,6 +1511,7 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 timeout=min(900, max(180, int(deadline - time.time()))))
             src = (data or {}).get("path") if not err else None
             if not src:
+                content_types.mark_claim(ROOT, claim_key, "failed")
                 failed_videos.add(video_id)
                 _record_video_download_failure(video_id)
                 batch["results"].append({"id": part_id, "video_id": video_id,
@@ -1291,15 +1523,22 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
         remaining = max(180, int(deadline - time.time()))
         try:
             record = _publish_one_part(part, src, args, platforms, required_platforms,
-                                       build_timeout=min(900, remaining))
+                                       build_timeout=min(900, remaining),
+                                       tag=part_tag)
         except Exception as exc:      # one broken part must never abort the batch
             record = {"id": part_id, "video_id": video_id, "status": "error",
+                      "tag": part_tag,
                       "error": f"{type(exc).__name__}: {exc}"[:300]}
         batch["results"].append(record)
         if record.get("status") in {"published", "partial_upload"}:
             published_count += 1
             # Durability: commit the part the moment it is live, before the next render.
             record_used_ids([part_id])
+            record_used_ids([claim_key])
+            content_types.mark_claim(
+                ROOT, claim_key, "published",
+                buffer_post_id=((record.get("delivery") or {})
+                                .get("instagram") or {}).get("media_id"))
             record_part_attempt(part_id, ok=True)
             record_post_time()
             append_experiment_ledger(
@@ -1325,6 +1564,13 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 # Token/permission/quota failure: every remaining part fails the
                 # same way. Stop the batch; do not strike this part for it.
                 batch["stopped_reason"] = (detail or record.get("status") or "")[:300]
+                if ig_diag.get("ambiguous"):
+                    record_used_ids([claim_key])
+                    content_types.mark_claim(ROOT, claim_key,
+                                             "ambiguous_adopted",
+                                             buffer_post_id=ig_diag.get("post_id"))
+                else:
+                    content_types.mark_claim(ROOT, claim_key, "failed")
                 break
             if ig_diag.get("ambiguous"):
                 # Buffer post may still land (900s poll, still 'sending'). ADOPT-OR-SKIP
@@ -1336,6 +1582,9 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 print(f"::warning::{part_id}: ambiguous Buffer delivery, adopting as "
                       f"published (no repost): {detail[:160]}", file=sys.stderr)
                 record_used_ids([part_id])
+                record_used_ids([claim_key])
+                content_types.mark_claim(ROOT, claim_key, "ambiguous_adopted",
+                                         buffer_post_id=ig_diag.get("post_id"))
                 record_part_attempt(part_id, ok=True)
                 record_post_time()
                 published_count += 1
@@ -1361,6 +1610,11 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                                              "caption_prompt": record.get("caption_prompt"),
                                              "daily_test": record.get("daily_test"),
                                              "daily_test_arm": record.get("daily_test_arm"),
+                                             "content_type": (record.get("tag") or {}).get("content_type"),
+                                             "intended_type": (record.get("tag") or {}).get("intended_type"),
+                                             "variant": (record.get("tag") or {}).get("variant"),
+                                             "fallback_reason": (record.get("tag") or {}).get("fallback_reason"),
+                                             "claim_key": claim_key,
                                              "treatment": record.get("treatment")})
                     except Exception as exc:
                         print(f"::warning::could not log adopted post: {exc}",
@@ -1368,6 +1622,7 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                 last_video = record.get("video") or last_video
                 last_record = record
             else:
+                content_types.mark_claim(ROOT, claim_key, "failed")
                 record_part_attempt(part_id, ok=False,
                                     reason=record.get("error") or detail
                                     or record.get("status"))
@@ -1600,7 +1855,7 @@ def main():
     ap.add_argument("--per-clip", type=float, default=24.0,
                     help="Max seconds shown per clip; longer clips show their END (the payoff)")
     ap.add_argument("--max-videos", type=int, default=int(os.environ.get("MAX_DAILY_VIDEOS", "6")))
-    # Shark Tank batch: pacing (2026-12-27) caps this at SHARKTANK_DAILY_MAX=4 per
+    # Shark Tank batch: pacing caps this at SHARKTANK_DAILY_MAX=6 per
     # rolling 24h with SHARKTANK_MIN_GAP_SEC=10800 (3h) between publishes, so in
     # practice one part posts per slot and later slots that day hold. `0` = every
     # remaining part the pacing budget allows.

@@ -1,0 +1,11 @@
+{
+  "account": "@itsmomoclips",
+  "rule": "3 genres x 2 posts/day = 6/day. Daily: replace the least-performing genre (median views + engagement, mature >=72h ACTUAL-tagged posts only, >=3 mature per genre) with the next researched trending genre. Research first: a challenger enters the queue only after trend/competitor research and a ready source/renderer; never fabricate a genre or metrics.",
+  "active_genres": ["SHARK_VERDICT", "BEAST_GUESS", "PODCAST_MONEY"],
+  "active_genres_env": "RANKING_ACTIVE_GENRES (repo Variable, comma-separated, exactly 3; overrides the list above when set)",
+  "challenger_queue": [],
+  "challenger_entry_shape": {"genre": "UPPER_SNAKE_ID", "researched": true, "researched_on": "YYYY-MM-DD", "source_ready": true, "evidence": "trend/competitor notes + source pool location"},
+  "honest_state_2026-12-30": "BEAST_GUESS has no source pool in ranking-shorts and PODCAST_MONEY queue is empty, so those intended slots publish the Shark anchor tagged intended_type + fallback_reason. They have zero mature ACTUAL-tagged posts, so daily replacement is insufficient_data until real Beast/podcast posts exist; fallback data must not be read as those genres failing.",
+  "decision_function": "tools/content_types.daily_genre_replacement(active, metric_rows, challengers, now)",
+  "cap": "6/day rolling 24h, >=3h gap (SHARKTANK_DAILY_MAX / SHARKTANK_MIN_GAP_SEC); set SHARKTANK_DAILY_MAX=4 to revert volume instantly"
+}

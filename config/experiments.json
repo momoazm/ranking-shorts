@@ -1,15 +1,101 @@
 {
   "champion_id": "champion-2026-12-27",
-  "champion_features": ["hook-ab-parity", "verdict-lower-third", "arguable-prompt", "pacing-4day-3h", "dedupe-ambiguous-adopt"],
+  "content_types": {
+    "account": "@itsmomoclips",
+    "types": [
+      "SHARK_VERDICT",
+      "BEAST_GUESS",
+      "PODCAST_MONEY"
+    ],
+    "rule": "3 genres x 2 posts/day = 6/day (2026-12-30, supersedes staged 2/1/1 at cap 4)",
+    "base_pattern": [
+      "SHARK_VERDICT",
+      "BEAST_GUESS",
+      "PODCAST_MONEY",
+      "SHARK_VERDICT",
+      "BEAST_GUESS",
+      "PODCAST_MONEY"
+    ],
+    "rotation": "interleaved A,B,C,A,B,C rotated left by Cairo-date-ordinal % 3; slot = posts already published that Cairo day",
+    "cap": "6/day rolling 24h, >=3h gap (SHARKTANK_DAILY_MAX=6 / SHARKTANK_MIN_GAP_SEC=10800; cron already has 6 slots; set SHARKTANK_DAILY_MAX=4 to revert volume)",
+    "daily_replacement": "Replace least-performing genre by median views+engagement on mature (>=72h) ACTUAL-tagged posts (>=3 mature per genre) with next researched trending genre from config/genre_rotation.json challenger_queue; insufficient_data / no_researched_challenger = keep. Decision: tools/content_types.daily_genre_replacement; active set via RANKING_ACTIVE_GENRES.",
+    "kill_switches": [
+      "RANKING_CONTENT_TYPES=off",
+      "RANKING_PODCAST_MONEY=off",
+      "RANKING_CONTENT_TYPE_OVERRIDE=<TYPE>",
+      "RANKING_ACTIVE_GENRES=A,B,C"
+    ],
+    "podcast_queue": "config/podcast_money_queue.json",
+    "genre_rotation": "config/genre_rotation.json",
+    "claims": "state/content_claims.json (claim before creating)",
+    "tagging": "ledger co_treatments + render: content_type (actual), intended_type, layout, variant, fallback_reason, claim_key, per buffer_post_id/media_id",
+    "note": "BEAST_GUESS has no source pool in ranking-shorts yet and PODCAST_MONEY queue ships empty: intended slots fall back to SHARK_VERDICT tagged fallback_reason=no_beast_source_in_ranking_shorts / podcast_queue_empty. Zero mature actuals = insufficient_data, not a failing genre. English only."
+  },
+  "champion_features": [
+    "hook-ab-parity",
+    "verdict-lower-third",
+    "arguable-prompt",
+    "pacing-4day-3h",
+    "dedupe-ambiguous-adopt"
+  ],
   "account": "@itsmomoclips",
   "features": [
-    {"feature_id": "st_send_caption", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
-    {"feature_id": "st_reaction_open", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
-    {"feature_id": "st_scoreboard", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
-    {"feature_id": "st_arabic_verdict", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
-    {"feature_id": "st_over_under", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
-    {"feature_id": "st_short_cut", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null},
-    {"feature_id": "st_outcome_card", "version": 1, "status": "candidate", "added": "2026-12-28", "retired_at": null, "cooldown_until": null}
+    {
+      "feature_id": "st_send_caption",
+      "version": 1,
+      "status": "candidate",
+      "added": "2026-12-28",
+      "retired_at": null,
+      "cooldown_until": null
+    },
+    {
+      "feature_id": "st_reaction_open",
+      "version": 1,
+      "status": "candidate",
+      "added": "2026-12-28",
+      "retired_at": null,
+      "cooldown_until": null
+    },
+    {
+      "feature_id": "st_scoreboard",
+      "version": 1,
+      "status": "candidate",
+      "added": "2026-12-28",
+      "retired_at": null,
+      "cooldown_until": null
+    },
+    {
+      "feature_id": "st_arabic_verdict",
+      "version": 1,
+      "status": "candidate",
+      "added": "2026-12-28",
+      "retired_at": null,
+      "cooldown_until": null
+    },
+    {
+      "feature_id": "st_over_under",
+      "version": 1,
+      "status": "candidate",
+      "added": "2026-12-28",
+      "retired_at": null,
+      "cooldown_until": null
+    },
+    {
+      "feature_id": "st_short_cut",
+      "version": 1,
+      "status": "candidate",
+      "added": "2026-12-28",
+      "retired_at": null,
+      "cooldown_until": null
+    },
+    {
+      "feature_id": "st_outcome_card",
+      "version": 1,
+      "status": "candidate",
+      "added": "2026-12-28",
+      "retired_at": null,
+      "cooldown_until": null
+    }
   ],
   "calendar": {
     "2026-12-29": "st_send_caption",
