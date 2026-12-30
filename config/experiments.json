@@ -5,22 +5,23 @@
     "types": [
       "SHARK_VERDICT",
       "BEAST_GUESS",
-      "PODCAST_MONEY"
+      "GUESS_THE_ASK"
     ],
-    "rule": "3 genres x 2 posts/day = 6/day (2026-12-30, supersedes staged 2/1/1 at cap 4)",
+    "rule": "3 genres x 2 posts/day = 6/day (2026-12-31: GUESS_THE_ASK replaces PODCAST_MONEY in the active 3 on source-readiness; mature-tagged read insufficient_data, not a metric win)",
     "base_pattern": [
       "SHARK_VERDICT",
       "BEAST_GUESS",
-      "PODCAST_MONEY",
+      "GUESS_THE_ASK",
       "SHARK_VERDICT",
       "BEAST_GUESS",
-      "PODCAST_MONEY"
+      "GUESS_THE_ASK"
     ],
     "rotation": "interleaved A,B,C,A,B,C rotated left by Cairo-date-ordinal % 3; slot = posts already published that Cairo day",
     "cap": "6/day rolling 24h, >=3h gap (SHARKTANK_DAILY_MAX=6 / SHARKTANK_MIN_GAP_SEC=10800; cron already has 6 slots; set SHARKTANK_DAILY_MAX=4 to revert volume)",
     "daily_replacement": "Replace least-performing genre by median views+engagement on mature (>=72h) ACTUAL-tagged posts (>=3 mature per genre) with next researched trending genre from config/genre_rotation.json challenger_queue; insufficient_data / no_researched_challenger = keep. Decision: tools/content_types.daily_genre_replacement; active set via RANKING_ACTIVE_GENRES.",
     "kill_switches": [
       "RANKING_CONTENT_TYPES=off",
+      "RANKING_GUESS_THE_ASK=off",
       "RANKING_PODCAST_MONEY=off",
       "RANKING_CONTENT_TYPE_OVERRIDE=<TYPE>",
       "RANKING_ACTIVE_GENRES=A,B,C"
@@ -29,7 +30,9 @@
     "genre_rotation": "config/genre_rotation.json",
     "claims": "state/content_claims.json (claim before creating)",
     "tagging": "ledger co_treatments + render: content_type (actual), intended_type, layout, variant, fallback_reason, claim_key, per buffer_post_id/media_id",
-    "note": "BEAST_GUESS has no source pool in ranking-shorts yet and PODCAST_MONEY queue ships empty: intended slots fall back to SHARK_VERDICT tagged fallback_reason=no_beast_source_in_ranking_shorts / podcast_queue_empty. Zero mature actuals = insufficient_data, not a failing genre. English only."
+    "note": "BEAST_GUESS has no source pool in ranking-shorts yet: intended slots fall back to SHARK_VERDICT tagged fallback_reason=no_beast_source_in_ranking_shorts. Zero mature actuals = insufficient_data, not a failing genre. English only.",
+    "guess_the_ask": "Shark part as guess game: banner masks ask ($???), scoreboard A/B/C options derived deterministically from the REAL parsed ask, caption comment prompt before reveal, final-5s verdict reveal. Unparseable ask -> SHARK_VERDICT fallback tagged fallback_reason=ask_unparseable. Daily feature test skipped on guess renders (guess_the_ask_genre_precedence).",
+    "dormant": "PODCAST_MONEY code + config/podcast_money_queue.json kept dormant (queue empty, 0 actuals); reactivate only via RANKING_ACTIVE_GENRES with a filled verified queue."
   },
   "champion_features": [
     "hook-ab-parity",

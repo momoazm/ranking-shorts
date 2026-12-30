@@ -1,11 +1,35 @@
 {
   "account": "@itsmomoclips",
   "rule": "3 genres x 2 posts/day = 6/day. Daily: replace the least-performing genre (median views + engagement, mature >=72h ACTUAL-tagged posts only, >=3 mature per genre) with the next researched trending genre. Research first: a challenger enters the queue only after trend/competitor research and a ready source/renderer; never fabricate a genre or metrics.",
-  "active_genres": ["SHARK_VERDICT", "BEAST_GUESS", "PODCAST_MONEY"],
-  "active_genres_env": "RANKING_ACTIVE_GENRES (repo Variable, comma-separated, exactly 3; overrides the list above when set)",
-  "challenger_queue": [],
-  "challenger_entry_shape": {"genre": "UPPER_SNAKE_ID", "researched": true, "researched_on": "YYYY-MM-DD", "source_ready": true, "evidence": "trend/competitor notes + source pool location"},
-  "honest_state_2026-12-30": "BEAST_GUESS has no source pool in ranking-shorts and PODCAST_MONEY queue is empty, so those intended slots publish the Shark anchor tagged intended_type + fallback_reason. They have zero mature ACTUAL-tagged posts, so daily replacement is insufficient_data until real Beast/podcast posts exist; fallback data must not be read as those genres failing.",
+  "active_genres": [
+    "SHARK_VERDICT",
+    "BEAST_GUESS",
+    "GUESS_THE_ASK"
+  ],
+  "active_genres_env": "RANKING_ACTIVE_GENRES (repo Variable, comma-separated, exactly 3; overrides the list above when set - a stale value naming PODCAST_MONEY would undo the 2026-12-31 swap, check it at push time)",
+  "dormant_genres": [
+    "PODCAST_MONEY"
+  ],
+  "challenger_queue": [
+    {
+      "genre": "GUESS_THE_ASK",
+      "researched": true,
+      "researched_on": "2026-12-31",
+      "source_ready": true,
+      "status": "promoted_to_active_2026-12-31",
+      "replaces": "PODCAST_MONEY",
+      "replacement_basis": "source_readiness_not_metric_win",
+      "evidence": "Guess-game mechanic (plan-and-claims 2026-12-31: MrBeast Guess The Flag 239.5M Dec 19; sends/watch-time top signals; originality via meaningful graphics + comment prompt, not subtitles/borders). Source = existing Shark pool in ranking-shorts; renderer = tools/content_types.guess_overlay + existing build_clip banner/scoreboard/stamp/verdict surfaces. Kept in queue for provenance only; daily_genre_replacement skips promoted/active entries."
+    }
+  ],
+  "challenger_entry_shape": {
+    "genre": "UPPER_SNAKE_ID",
+    "researched": true,
+    "researched_on": "YYYY-MM-DD",
+    "source_ready": true,
+    "evidence": "trend/competitor notes + source pool location (required non-empty)"
+  },
+  "honest_state_2026-12-31": "Mature-tagged replacement read is insufficient_data: no genre has >=3 mature >=72h ACTUAL-tagged posts (BEAST_GUESS and PODCAST_MONEY have 0 actuals). GUESS_THE_ASK replaces PODCAST_MONEY on source-readiness only (podcast queue empty, 0 actuals, no source; guess game renders from the existing Shark pool) - NOT a metric win. PODCAST_MONEY code/queue stay dormant. BEAST_GUESS still has no source pool in ranking-shorts, so its intended slots publish the Shark anchor tagged intended_type + fallback_reason=no_beast_source_in_ranking_shorts. GUESS_THE_ASK slots with an unparseable ask fall back tagged fallback_reason=ask_unparseable. Fallback data must not be read as those genres failing.",
   "decision_function": "tools/content_types.daily_genre_replacement(active, metric_rows, challengers, now)",
   "cap": "6/day rolling 24h, >=3h gap (SHARKTANK_DAILY_MAX / SHARKTANK_MIN_GAP_SEC); set SHARKTANK_DAILY_MAX=4 to revert volume instantly"
 }

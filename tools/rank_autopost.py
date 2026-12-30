@@ -598,6 +598,11 @@ def append_experiment_ledger(record, delivery_status, buffer_post_id=None):
                 "variant": (record.get("tag") or {}).get("variant"),
                 "fallback_reason": (record.get("tag") or {}).get("fallback_reason"),
                 "claim_key": (record.get("tag") or {}).get("claim_key"),
+                # GUESS_THE_ASK audit fields (None on other genres): which
+                # letter was correct, so answer-position bias is measurable.
+                "guess_correct_letter": (record.get("guess") or {}).get(
+                    "correct_letter"),
+                "guess_ask": (record.get("guess") or {}).get("ask_str"),
                 "cliffhanger_assigned": None,
                 "cliffhanger_applied": None,
                 "caption_prompt_id": None,
@@ -610,6 +615,7 @@ def append_experiment_ledger(record, delivery_status, buffer_post_id=None):
                 "banner_hook": record.get("banner_hook"),
                 "verdict_text": record.get("verdict_text"),
                 "caption_prompt": record.get("caption_prompt"),
+                "guess_options": (record.get("guess") or {}).get("options"),
                 "content_type": (record.get("tag") or {}).get("content_type"),
                 "intended_type": (record.get("tag") or {}).get("intended_type"),
                 "variant": (record.get("tag") or {}).get("variant"),
@@ -952,6 +958,52 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
     print(f"[hook] {part_id}: variant={hook_variant} banner={banner_hook!r} "
           f"verdict={verdict!r}", file=sys.stderr)
 
+    # GUESS_THE_ASK genre (2026-12-31): intended slot renders THIS Shark
+    # part as a guess game. The ask is parsed from the real title/hook;
+    # options derive deterministically from it (content_types.guess_overlay).
+    # Unparseable ask or kill switch -> honest SHARK_VERDICT fallback tagged
+    # intended_type=GUESS_THE_ASK + fallback_reason; the amount is never
+    # fabricated. On a guess render the banner masks the amount and the
+    # post title / source title are masked too, so the caption cannot spoil
+    # the answer before the final-5s reveal. (Word captions/audio still say
+    # the ask when the founder speaks it - that is the footage, not a leak
+    # in our overlays.)
+    guess_plan = None
+    if tag.get("intended_type") == content_types.GUESS_THE_ASK:
+        guess_plan, guess_why = content_types.guess_overlay(
+            post_title, hook,
+            seed_key=f"{part.get('video_id')}|{part_id}|{part.get('part_index')}",
+            env=os.environ)
+        if guess_plan:
+            banner_hook = guess_plan["banner_hook"]
+            verdict = guess_plan["verdict_text"]
+            prompt = guess_plan["caption_prompt"]
+            hook_variant = "guess_the_ask"
+            post_title = content_types.mask_money(post_title)
+            source_title = content_types.mask_money(source_title)
+            hook = content_types.mask_money(hook)
+            tag = content_types.tag_block(
+                content_types.GUESS_THE_ASK, content_types.GUESS_THE_ASK,
+                variant=guess_plan["variant"],
+                claim_key=tag.get("claim_key"))
+            record["guess"] = {
+                "options": [f"{o['letter']} {o['amount_str']}"
+                            for o in guess_plan["options"]],
+                "correct_letter": guess_plan["correct_letter"],
+                "ask_str": guess_plan["ask_str"],
+                "pct_str": guess_plan["pct_str"],
+                "ask_basis": guess_plan["ask_basis"],
+            }
+        else:
+            tag = content_types.tag_block(
+                content_types.GUESS_THE_ASK, content_types.SHARK_VERDICT,
+                fallback_reason=guess_why or "ask_unparseable",
+                claim_key=tag.get("claim_key"))
+        record["tag"] = tag
+        print(f"[guess] {part_id}: applied={bool(guess_plan)} "
+              f"tag={tag.get('content_type')} "
+              f"fallback={tag.get('fallback_reason')}", file=sys.stderr)
+
     # Daily test assignment + render plan. Control/champion arm = shipped
     # stack untouched. A test feature that cannot apply safely (unparsed
     # ask, spoiler guard, no sourced outcome...) posts control and logs
@@ -965,7 +1017,14 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
     overlay_lang = "en"
     arabic_banner_text = ""
     outcome_entry = None
-    if treatment.get("arm") == "test" and treatment.get("feature_rendered"):
+    if guess_plan and treatment.get("arm") == "test":
+        # One variable at a time: a GUESS_THE_ASK render already owns the
+        # banner/scoreboard/stamp/verdict/caption-prompt surfaces, so the
+        # daily feature is skipped (and logged) on guess slots rather than
+        # stacking a second overlay experiment on the new genre. Fallback
+        # slots (actual SHARK_VERDICT) keep the daily test as normal.
+        daily_skipped = "guess_the_ask_genre_precedence"
+    elif treatment.get("arm") == "test" and treatment.get("feature_rendered"):
         feat = treatment["feature_rendered"]
         if feat == "st_send_caption":
             if daily_tests.parse_ask(f"{post_title} {hook}")[0]:
@@ -1069,9 +1128,17 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
         "--title", banner_hook, "--start", f"{start:.3f}",
         "--max-secs", f"{render_duration:.3f}",
         "--handle", "@itsmomoclips", "--style", "kinetic", "--fit", layout_fit,
-        "--cta-text", "FOLLOW FOR MORE DEALS", "--out", _rel(video_path)]
+        "--cta-text", (guess_plan["cta_text"] if guess_plan
+                       else "FOLLOW FOR MORE DEALS"),
+        "--out", _rel(video_path)]
     if verdict and not suppress_verdict:
         build_args += ["--verdict-text", verdict, "--verdict-dur", "5"]
+    if guess_plan:
+        # Existing build_clip surfaces only: scoreboard strip carries the
+        # A/B/C options -> comment prompt -> answer; stamp marks the game.
+        build_args += ["--scoreboard-cells",
+                       json.dumps(guess_plan["scoreboard_cells"]),
+                       "--stamp-text", guess_plan["stamp_text"]]
     build_args += extra_build_args
     if voiceover_path:
         build_args += ["--voiceover-file", voiceover_path,
@@ -1143,6 +1210,7 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
                      "variant": tag.get("variant"),
                      "fallback_reason": tag.get("fallback_reason"),
                      "claim_key": tag.get("claim_key"),
+                     "guess": record.get("guess"),
                      "title_signal_score": part.get("signal_score"),
                      "duration_sec": (media.get("contract") or {}).get("duration_sec"),
                      "style": "kinetic", "layout": build.get("layout") or layout_fit,
@@ -1172,6 +1240,7 @@ def _publish_one_part(part, src, args, platforms, required_platforms, build_time
             "style": build.get("style"), "fit": build.get("fit"),
             "layout": build.get("layout") or layout_fit, "layout_reason": layout_reason,
             "tag": {**tag, "layout": build.get("layout") or layout_fit},
+            "guess": record.get("guess"),
             "caption_word_count": build.get("caption_word_count"),
             "treatment": treatment, "daily_test": daily_feature,
             "daily_test_arm": treatment.get("arm"),
@@ -1373,14 +1442,18 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
         "post_gap_sec": float(args.part_gap_sec or 0.0), "batch_deadline_sec": deadline_sec,
         "delivery": {}, "elapsed_sec": 0.0,
     }
-    # --- 3-genre rotation (2026-12-30): 3 genres x 2/day = 6 slots ------
+    # --- 3-genre rotation: 3 genres x 2/day = 6 slots -------------------
     # One intended genre per publish slot, inside the SAME pacing budget
     # (cap 6/day rolling 24h, >=3h gap; pacing_decision above already
-    # gated this run). PODCAST_MONEY with a claimed candidate publishes
-    # instead of a Shark part; anything unavailable falls back to the
-    # Shark anchor below, tagged intended_type + fallback_reason (never
-    # as the intended genre). BEAST_GUESS has no source pool in this repo
-    # yet and the podcast queue ships empty -> honest fallback today.
+    # gated this run). Active from 2026-12-31: SHARK_VERDICT, BEAST_GUESS,
+    # GUESS_THE_ASK (PODCAST_MONEY dormant - code/queue kept, out of the
+    # rotation; its branch below only runs if explicitly reactivated via
+    # RANKING_ACTIVE_GENRES / override with a filled queue).
+    # GUESS_THE_ASK renders the Shark part below as a guess game; the
+    # actual-vs-fallback decision happens in _publish_one_part once the
+    # real ask is parsed from the part's title/hook. BEAST_GUESS has no
+    # source pool in this repo yet -> honest Shark fallback, tagged
+    # intended_type + fallback_reason (never as the intended genre).
     slot = daily_tests.slot_index_for(post_times, time.time())
     intended = content_types.intended_type(os.environ, time.time(), slot)
     fallback_reason = None
@@ -1439,6 +1512,8 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
         fallback_reason = why or "podcast_unavailable"
     elif intended == content_types.BEAST_GUESS:
         fallback_reason = "no_beast_source_in_ranking_shorts"
+    elif intended == content_types.GUESS_THE_ASK:
+        fallback_reason = None  # decided per-part in _publish_one_part
     elif intended != content_types.SHARK_VERDICT:
         fallback_reason = f"no_renderer_for_genre:{intended}"
     batch["fallback_reason"] = fallback_reason
@@ -1485,16 +1560,25 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
         # (reclaimable); published/ambiguous are terminal.
         _start = float(part.get("start") or 0.0)
         _dur = min(float(part.get("duration") or 58.0), 59.0)
+        # Claim BEFORE creating, under the intended genre for GUESS_THE_ASK
+        # slots (the segment is reserved for the guess render; overlap
+        # blocking is type-agnostic, so the same segment can never later
+        # post as SHARK_VERDICT either).
+        claim_type = (content_types.GUESS_THE_ASK
+                      if intended == content_types.GUESS_THE_ASK
+                      else content_types.SHARK_VERDICT)
         claim_key, claim_block = content_types.claim_segment(
-            ROOT, content_types.SHARK_VERDICT, video_id, _start, _start + _dur,
+            ROOT, claim_type, video_id, _start, _start + _dur,
             used_ids=load_used_ids())
         if not claim_key:
             batch["results"].append({"id": part_id, "video_id": video_id,
                                      "status": "skipped_claim",
                                      "claim_block": claim_block})
             continue
+        # Provisional tag: _publish_one_part finalizes actual type +
+        # fallback_reason for GUESS_THE_ASK once the ask is parsed.
         part_tag = content_types.tag_block(
-            intended, content_types.SHARK_VERDICT,
+            intended, claim_type,
             fallback_reason=fallback_reason, claim_key=claim_key)
         gap = float(args.part_gap_sec or 0.0)
         if published_count and gap > 0 and time.time() + gap + 120 <= deadline:
@@ -1530,6 +1614,12 @@ def run_sharktank_batch(pool, args, platforms, required_platforms, topic):
                       "tag": part_tag,
                       "error": f"{type(exc).__name__}: {exc}"[:300]}
         batch["results"].append(record)
+        if intended == content_types.GUESS_THE_ASK:
+            # Surface the per-part actual/fallback decision at batch level.
+            batch["fallback_reason"] = (record.get("tag") or {}).get(
+                "fallback_reason")
+            batch["actual_type"] = (record.get("tag") or {}).get(
+                "content_type")
         if record.get("status") in {"published", "partial_upload"}:
             published_count += 1
             # Durability: commit the part the moment it is live, before the next render.
