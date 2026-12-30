@@ -9597,6 +9597,52 @@
         "video_id": "v5X7y35A25c",
         "part": "12/12"
       }
+    },
+    {
+      "post_id": "6b34c4a283506ddadd2bf1f6",
+      "posted_at": "2026-12-30T08:46:33.636403+00:00",
+      "style": "sharktank-part1",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "title_signal_score": null,
+        "duration_sec": 58.654,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 141,
+        "hook_variant": "superlative_a",
+        "banner_hook": "$75,000 FOR 5%?!",
+        "verdict_text": "ASK $75,000 FOR 5% = $1.5M VALUATION",
+        "tts_verdict": false,
+        "caption_prompt": "Would you take this deal, or walk away?",
+        "daily_test": "st_reaction_open",
+        "daily_test_arm": "test",
+        "daily_feature_applied": true,
+        "daily_feature_skipped": null,
+        "treatment": {
+          "experiment_id": "2026-W53-itsmomoclips-st_reaction_open",
+          "feature_id": "st_reaction_open",
+          "feature_rendered": "st_reaction_open",
+          "feature_version": 1,
+          "arm": "test",
+          "champion_id": "champion-2026-12-27",
+          "experiment_date": "2026-12-30",
+          "week_id": "2026-W53",
+          "weekday": "wed",
+          "slot_index": 0,
+          "assignment": "slot-pattern",
+          "bucket": 13,
+          "kill_switch": null,
+          "control_missing": false
+        },
+        "part_id": "7FeJqygqEAw#1",
+        "video_id": "7FeJqygqEAw",
+        "part": "1/10"
+      }
     }
   ]
 }
