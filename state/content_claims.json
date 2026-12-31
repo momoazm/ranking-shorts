@@ -1,5 +1,16 @@
 {
  "claims": {
+  "GUESS_THE_ASK:7FeJqygqEAw:172-230:0fc409600475": {
+   "attempts": 1,
+   "buffer_post_id": "6b3614c4066df54c82f6c566",
+   "claimed_at": 1798706293.9613636,
+   "content_type": "GUESS_THE_ASK",
+   "end_sec": 229.6,
+   "published_at": 1798706433.8741426,
+   "source_id": "7FeJqygqEAw",
+   "start_sec": 172.2,
+   "status": "published"
+  },
   "SHARK_VERDICT:7FeJqygqEAw:115-172:aaaeb8848f3e": {
    "attempts": 1,
    "buffer_post_id": "6b35a56b0ddb17bb3e283b55",
