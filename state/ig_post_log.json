@@ -9689,6 +9689,58 @@
         "video_id": "7FeJqygqEAw",
         "part": "2/10"
       }
+    },
+    {
+      "post_id": "6b35a56b0ddb17bb3e283b55",
+      "posted_at": "2026-12-31T00:45:38.905885+00:00",
+      "style": "sharktank-part3",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "content_type": "SHARK_VERDICT",
+        "intended_type": "BEAST_GUESS",
+        "variant": "shark_verdict_v1",
+        "fallback_reason": "no_beast_source_in_ranking_shorts",
+        "claim_key": "SHARK_VERDICT:7FeJqygqEAw:115-172:aaaeb8848f3e",
+        "guess": null,
+        "title_signal_score": null,
+        "duration_sec": 57.446,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 205,
+        "hook_variant": "superlative_a",
+        "banner_hook": "CRAZIEST ASK EVER?",
+        "verdict_text": "VERDICT TIME: DEAL OR NO DEAL?",
+        "tts_verdict": false,
+        "caption_prompt": "What % would YOU give up for this money?",
+        "daily_test": "st_scoreboard",
+        "daily_test_arm": "test",
+        "daily_feature_applied": true,
+        "daily_feature_skipped": null,
+        "treatment": {
+          "experiment_id": "2026-W53-itsmomoclips-st_scoreboard",
+          "feature_id": "st_scoreboard",
+          "feature_rendered": "st_scoreboard",
+          "feature_version": 1,
+          "arm": "test",
+          "champion_id": "champion-2026-12-27",
+          "experiment_date": "2026-12-31",
+          "week_id": "2026-W53",
+          "weekday": "thu",
+          "slot_index": 0,
+          "assignment": "slot-pattern",
+          "bucket": 19,
+          "kill_switch": null,
+          "control_missing": false
+        },
+        "part_id": "7FeJqygqEAw#3",
+        "video_id": "7FeJqygqEAw",
+        "part": "3/10"
+      }
     }
   ]
 }

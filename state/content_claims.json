@@ -1,0 +1,15 @@
+{
+ "claims": {
+  "SHARK_VERDICT:7FeJqygqEAw:115-172:aaaeb8848f3e": {
+   "attempts": 1,
+   "buffer_post_id": "6b35a56b0ddb17bb3e283b55",
+   "claimed_at": 1798677713.458652,
+   "content_type": "SHARK_VERDICT",
+   "end_sec": 172.2,
+   "published_at": 1798677938.915925,
+   "source_id": "7FeJqygqEAw",
+   "start_sec": 114.8,
+   "status": "published"
+  }
+ }
+}
