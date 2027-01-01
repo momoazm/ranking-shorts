@@ -84,12 +84,6 @@
       "index": 209,
       "requested": "standalone",
       "selected": "standalone",
-      "status": "delivery_failed"
-    },
-    {
-      "index": 209,
-      "requested": "standalone",
-      "selected": "standalone",
       "status": "uploaded",
       "counted": true
     },
@@ -261,6 +255,13 @@
       "selected": "standalone",
       "status": "uploaded",
       "counted": true
+    },
+    {
+      "index": 229,
+      "requested": "standalone",
+      "selected": "standalone",
+      "status": "delivery_failed"
     }
-  ]
+  ],
+  "pending_format": "standalone"
 }

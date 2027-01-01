@@ -43,6 +43,17 @@
    "source_id": "7FeJqygqEAw",
    "start_sec": 229.6,
    "status": "published"
+  },
+  "SHARK_VERDICT:7FeJqygqEAw:344-402:8ba1ade04010": {
+   "attempts": 1,
+   "buffer_post_id": null,
+   "claimed_at": 1798793828.1402118,
+   "content_type": "SHARK_VERDICT",
+   "end_sec": 401.79999999999995,
+   "published_at": null,
+   "source_id": "7FeJqygqEAw",
+   "start_sec": 344.4,
+   "status": "failed"
   }
  }
 }
