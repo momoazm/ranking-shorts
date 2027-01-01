@@ -11,6 +11,17 @@
    "start_sec": 172.2,
    "status": "published"
   },
+  "GUESS_THE_ASK:7FeJqygqEAw:287-344:6071e704a218": {
+   "attempts": 1,
+   "buffer_post_id": "6b36fa9cd72e614d39f0ab52",
+   "claimed_at": 1798765090.8892426,
+   "content_type": "GUESS_THE_ASK",
+   "end_sec": 344.4,
+   "published_at": 1798765286.336838,
+   "source_id": "7FeJqygqEAw",
+   "start_sec": 287.0,
+   "status": "published"
+  },
   "SHARK_VERDICT:7FeJqygqEAw:115-172:aaaeb8848f3e": {
    "attempts": 1,
    "buffer_post_id": "6b35a56b0ddb17bb3e283b55",

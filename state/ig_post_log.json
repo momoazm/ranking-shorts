@@ -9845,6 +9845,58 @@
         "video_id": "7FeJqygqEAw",
         "part": "5/10"
       }
+    },
+    {
+      "post_id": "6b36fa9cd72e614d39f0ab52",
+      "posted_at": "2027-01-01T01:01:26.328677+00:00",
+      "style": "sharktank-part6",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "content_type": "SHARK_VERDICT",
+        "intended_type": "GUESS_THE_ASK",
+        "variant": "shark_verdict_v1",
+        "fallback_reason": "ask_unparseable",
+        "claim_key": "GUESS_THE_ASK:7FeJqygqEAw:287-344:6071e704a218",
+        "guess": null,
+        "title_signal_score": null,
+        "duration_sec": 57.446,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 229,
+        "hook_variant": "control_b",
+        "banner_hook": "NO DEAL",
+        "verdict_text": "VERDICT TIME: DEAL OR NO DEAL?",
+        "tts_verdict": false,
+        "caption_prompt": "Team founder or team sharks?",
+        "daily_test": null,
+        "daily_test_arm": "champion",
+        "daily_feature_applied": false,
+        "daily_feature_skipped": null,
+        "treatment": {
+          "experiment_id": "2026-W53-itsmomoclips-champion",
+          "feature_id": null,
+          "feature_rendered": null,
+          "feature_version": null,
+          "arm": "champion",
+          "champion_id": "champion-2026-12-27",
+          "experiment_date": "2027-01-01",
+          "week_id": "2026-W53",
+          "weekday": "fri",
+          "slot_index": 0,
+          "assignment": "slot-pattern",
+          "bucket": 46,
+          "kill_switch": null,
+          "control_missing": false
+        },
+        "part_id": "7FeJqygqEAw#6",
+        "video_id": "7FeJqygqEAw",
+        "part": "6/10"
+      }
     }
   ]
 }
