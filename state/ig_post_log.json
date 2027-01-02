@@ -10001,6 +10001,58 @@
         "video_id": "7FeJqygqEAw",
         "part": "8/10"
       }
+    },
+    {
+      "post_id": "6b38b6e14ded4d9c91698c7d",
+      "posted_at": "2027-01-02T08:38:48.654576+00:00",
+      "style": "sharktank-part9",
+      "experiment": false,
+      "resolved": false,
+      "context": {
+        "source": "rank_autopost",
+        "format": "standalone",
+        "content_policy": "sharktank-only",
+        "content_type": "SHARK_VERDICT",
+        "intended_type": "BEAST_GUESS",
+        "variant": "shark_verdict_v1",
+        "fallback_reason": "no_beast_source_in_ranking_shorts",
+        "claim_key": "SHARK_VERDICT:7FeJqygqEAw:459-517:45ee327bb5bb",
+        "guess": null,
+        "title_signal_score": null,
+        "duration_sec": 57.446,
+        "style": "kinetic",
+        "layout": "crop",
+        "layout_reason": "default-crop",
+        "caption_words": 131,
+        "hook_variant": "superlative_a",
+        "banner_hook": "$75,000 FOR 20%?!",
+        "verdict_text": "ASK $75,000 FOR 20% = $375K VALUATION",
+        "tts_verdict": false,
+        "caption_prompt": "Would you take this deal, or walk away?",
+        "daily_test": "st_over_under",
+        "daily_test_arm": "champion",
+        "daily_feature_applied": false,
+        "daily_feature_skipped": null,
+        "treatment": {
+          "experiment_id": "2026-W53-itsmomoclips-st_over_under",
+          "feature_id": "st_over_under",
+          "feature_rendered": null,
+          "feature_version": 1,
+          "arm": "champion",
+          "champion_id": "champion-2026-12-27",
+          "experiment_date": "2027-01-02",
+          "week_id": "2026-W53",
+          "weekday": "sat",
+          "slot_index": 1,
+          "assignment": "slot-pattern",
+          "bucket": 13,
+          "kill_switch": null,
+          "control_missing": false
+        },
+        "part_id": "7FeJqygqEAw#9",
+        "video_id": "7FeJqygqEAw",
+        "part": "9/10"
+      }
     }
   ]
 }
